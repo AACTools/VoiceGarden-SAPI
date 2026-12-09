@@ -26,6 +26,7 @@ New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
 
 $rootAllow = @(
     "VoiceGarden.UI.exe",
+    "voicegarden.cmd",
     "install-plan.json",
     "_branding.json.removed",
     "models.json",

@@ -443,11 +443,17 @@ if (Test-Path $rustDllDir) {
     Write-Host "  WARNING: RustTtsWrapper.Bindings not in NuGet cache; payload lacks rust_tts_wrapper.dll (run dotnet restore first)" -ForegroundColor Yellow
 }
 
-# Stage VoiceGarden.UI.exe at payload root (main entry point)
+# Stage VoiceGarden.UI.exe at payload root (main entry point), with its
+# command-line front door beside it
 $vgUiExe = Join-Path $voiceGardenUiOutput "VoiceGarden.UI.exe"
 if (Test-Path $vgUiExe) {
     Copy-Item $vgUiExe (Join-Path $PayloadDir "VoiceGarden.UI.exe") -Force
     Write-Host "  VoiceGarden.UI.exe staged at payload root" -ForegroundColor DarkGray
+}
+$vgCli = Join-Path $voiceGardenUiOutput "voicegarden.cmd"
+if (Test-Path $vgCli) {
+    Copy-Item $vgCli (Join-Path $PayloadDir "voicegarden.cmd") -Force
+    Write-Host "  voicegarden.cmd staged at payload root" -ForegroundColor DarkGray
 }
 
 $brandingSource = ""

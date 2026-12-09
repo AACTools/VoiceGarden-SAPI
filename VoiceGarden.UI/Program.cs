@@ -9,9 +9,6 @@ namespace VoiceGarden.UI;
 
 internal partial class Program
 {
-    [DllImport("kernel32.dll")]
-    private static extern bool AttachConsole(int processId);
-
     [DllImport("user32.dll")]
     private static extern bool SetForegroundWindow(IntPtr hWnd);
 
@@ -35,7 +32,7 @@ internal partial class Program
         // scripts/tests call it; promotion paths self-elevate per action)
         if (args.Length > 0)
         {
-            AttachConsole(-1); // Attach to parent console
+            UseParentConsole(); // see CliConsole.cs
             var exitCode = CliDispatcher.Run(args);
             Environment.Exit(exitCode);
         }

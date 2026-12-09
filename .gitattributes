@@ -3,6 +3,9 @@
 ###############################################################################
 * text=auto
 
+# Batch files must have CRLF wherever they are checked out: cmd.exe reads them line by line.
+*.cmd text eol=crlf
+
 ###############################################################################
 # Set default behavior for command prompt diff.
 #

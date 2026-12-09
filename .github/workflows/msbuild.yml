@@ -214,8 +214,10 @@ jobs:
         Copy-Item artifacts\utilities-ARM64\* payload\ARM64\ -Recurse -Force
         Copy-Item artifacts\main-ARM64\* payload\ARM64\ -Recurse -Force
 
-        # VoiceGarden.UI.exe (the main configuration app)
+        # VoiceGarden.UI.exe (the main configuration app) and voicegarden.cmd,
+        # its command-line front door
         Copy-Item artifacts\voice-garden-ui\VoiceGarden.UI.exe payload\ -Force
+        Copy-Item artifacts\voice-garden-ui\voicegarden.cmd payload\ -Force
 
         # The Azure Speech SDK runtime chain is not shipped (local Narrator
         # voices dropped — TOS; the adapter never loads the SDK at runtime).
@@ -326,8 +328,8 @@ jobs:
 
         # Full release layout (everything)
         zip -r VoiceGardenSAPIAdapter_${ver}_release-layout.zip \
-          x86 x64 ARM64 VoiceGarden.UI.exe setup.exe VoiceGardenSAPIAdapter.msi \ \
-          -i "*.exe" "*.dll" "*.json" "*.msi"
+          x86 x64 ARM64 VoiceGarden.UI.exe voicegarden.cmd setup.exe VoiceGardenSAPIAdapter.msi \ \
+          -i "*.exe" "*.dll" "*.json" "*.msi" "*.cmd"
 
         # Stable-name copy for permalink: /releases/latest/download/VoiceGarden-release-layout.zip
         cp VoiceGardenSAPIAdapter_${ver}_release-layout.zip VoiceGarden-release-layout.zip

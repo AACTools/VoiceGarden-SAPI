@@ -29,6 +29,9 @@
 
   <ItemGroup>
     <None Include="..\SherpaOnnxConfig\models.json" CopyToOutputDirectory="PreserveNewest" Link="models.json" />
+    <!-- The command-line front door: runs the CLI in this exe and waits for it
+         (PowerShell does not wait for a windowed-subsystem program). -->
+    <None Include="voicegarden.cmd" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
