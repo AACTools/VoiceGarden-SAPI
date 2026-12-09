@@ -1,5 +1,44 @@
 # Release Notes
 
+## What's New in v0.7.0
+
+Voice cloning from a short recording, two more cloud engines, a per-voice Uninstall button, one administrator prompt at launch, a new VoiceGarden icon, and rust-tts-wrapper 1.18.0.
+
+### Voice Cloning
+- **Clone a voice from a short recording** — Voices tab → "Clone a voice…", or the new `clones` commands. The reference recording stays on the computer
+- **PocketTTS** (`kyutai-en-pocket-tts`, English) needs no transcript and runs close to realtime: 3.3 seconds of speech in 4.4 seconds on our test machine. **ZipVoice** needs the exact transcript
+- The transcript can be filled in by Windows speech recognition and edited by hand; the reference clip is copied and normalised to 24 kHz mono
+- Installing a clone writes a `Clone-<name>` SAPI voice. Clones preview, install and uninstall like any other voice
+
+### Cloud Engines
+- **Google Gemini and Qwen (Alibaba Cloud Model Studio)** join the engine list, with Qwen shown as "Qwen Cloud" — 21 credentialed cloud engines in total, against 19 in v0.6.0
+
+### Voices Tab
+- **Uninstall per voice** — the Install button becomes Uninstall once a voice is installed, instead of greying out
+- After voices are removed, the installed badges are recomputed from the registry, and a declined UAC prompt is reported as cancelled rather than as a generic failure
+
+### Administrator Prompt
+- **The app asks for administrator permission once, when it launches** — installing and removing SAPI voices writes to HKLM. Previously each action prompted separately, and a prompt missed behind the window made the removal fail. Start with `--no-elevate` to skip this; CLI mode never elevates
+
+### Installer & Branding
+- **New VoiceGarden icon** — on the app, setup.exe, the MSI, Add/Remove Programs and shortcuts (shared with VoiceGarden-AVSynth)
+- The 32-bit adapter is registered during setup on 64-bit Windows, and unregistered on removal
+
+### Speech Runtime
+- **rust-tts-wrapper 0.3.20 → 1.18.0** — the build ships the exact wrapper DLL the app was compiled against (previously whichever version sorted first in the NuGet cache), and the app refuses a wrapper DLL older than the current callback ABI
+- The Sherpa-ONNX model list is supplied by the installed speech runtime, and models that runtime cannot run are not offered for download
+
+### Experimental, Not Enabled in This Installer
+- **Qwen3-TTS local and OmniVoice local** (GGUF), including Qwen3 voice cloning, sit behind a build switch: the Windows GGUF runtimes can raise an illegal-instruction exception while starting on some machines
+- Two crashes in SAPI host apps that only occurred with those engines are fixed: one as speech finished, one a few seconds after
+
+### Not in This Release
+- **OmniVoice voice cloning** is not possible through the wrapper's C ABI yet
+- floravox is not supported
+- The voice-cloning screen is English-only in this release; its text falls back to English in other languages
+
+---
+
 ## What's New in v0.6.0
 
 The complete UX overhaul: a new 3-tab guided flow, real-language SAPI tokens with alias support, the sherpa-onnx registry v2026-08-18, and a much smaller, faster installer.
