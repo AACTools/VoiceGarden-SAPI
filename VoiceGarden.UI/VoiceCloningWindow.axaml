@@ -1,0 +1,221 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:lang="using:VoiceGarden.UI.Markup"
+        xmlns:vm="using:VoiceGarden.UI"
+        x:Class="VoiceGarden.UI.VoiceCloningWindow"
+        x:DataType="vm:VoiceCloningViewModel"
+        Title="{lang:Localize CloneWindowTitle}"
+        Width="640" Height="720"
+        MinWidth="560" MinHeight="560"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        SystemDecorations="Full"
+        Background="White">
+
+    <Grid RowDefinitions="*, Auto">
+
+        <!-- Screen reader announcer -->
+        <TextBlock x:Name="PageAnnouncer" Grid.Row="0" IsVisible="False"
+                   AutomationProperties.LiveSetting="Assertive"
+                   AutomationProperties.Name=""/>
+
+        <ScrollViewer Grid.Row="0">
+            <StackPanel>
+
+                <!-- Header band -->
+                <Border Background="{StaticResource VGAccentBrush}" Padding="32,24,32,20">
+                    <Grid ColumnDefinitions="Auto, *">
+                        <Image Grid.Column="0" Source="/Assets/logo-small.png" Width="56" Height="56"
+                               VerticalAlignment="Center" Margin="0,0,16,0"/>
+                        <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                            <TextBlock Text="{lang:Localize CloneWindowTitle}"
+                                       FontSize="24" FontWeight="Bold"
+                                       Foreground="{StaticResource VGForegroundBrush}"/>
+                            <TextBlock Text="{lang:Localize CloneIntro}"
+                                       TextWrapping="Wrap" FontSize="13"
+                                       Foreground="{StaticResource VGForegroundBrush}"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- ===== Create a clone ===== -->
+                <StackPanel Margin="32,24,32,8" Spacing="14">
+
+                    <TextBlock Text="{lang:Localize CloneNewTitle}"
+                               FontSize="17" FontWeight="SemiBold"
+                               Foreground="{StaticResource VGForegroundBrush}"/>
+
+                    <!-- No cloning-capable model installed -->
+                    <Border Background="#FFF7ED" CornerRadius="8" Padding="14,10"
+                            BorderBrush="#FDBA74" BorderThickness="1"
+                            IsVisible="{Binding NoTargets}">
+                        <TextBlock Text="{lang:Localize CloneNoTargetsHint}"
+                                   TextWrapping="Wrap" FontSize="13"
+                                   Foreground="{StaticResource VGForegroundBrush}"/>
+                    </Border>
+
+                    <!-- Voice name -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{lang:Localize CloneNameLabel}" Classes="SectionLabel"/>
+                        <TextBox Text="{Binding VoiceName}" Watermark="Mum, Dad, Me…"
+                                 AutomationProperties.Name="{lang:Localize CloneNameLabel}"/>
+                    </StackPanel>
+
+                    <!-- Voice model -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{lang:Localize CloneEngineLabel}" Classes="SectionLabel"/>
+                        <ComboBox ItemsSource="{Binding Targets}" SelectedItem="{Binding SelectedTarget}"
+                                  HorizontalAlignment="Stretch"
+                                  AutomationProperties.Name="{lang:Localize CloneEngineLabel}">
+                            <ComboBox.ItemTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding DisplayName}"/>
+                                </DataTemplate>
+                            </ComboBox.ItemTemplate>
+                        </ComboBox>
+                        <TextBlock Text="{lang:Localize ClonePerformanceHint}"
+                                   TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{StaticResource VGMutedBrush}"/>
+                    </StackPanel>
+
+                    <!-- Reference recording -->
+                    <StackPanel Spacing="4">
+                        <TextBlock Text="{lang:Localize CloneReferenceLabel}" Classes="SectionLabel"/>
+                        <Grid ColumnDefinitions="*, Auto">
+                            <TextBox Grid.Column="0" Text="{Binding ReferencePath}" IsReadOnly="True"
+                                     Watermark="{lang:Localize CloneReferenceWatermark}"
+                                     AutomationProperties.Name="{lang:Localize CloneReferenceLabel}"/>
+                            <Button Grid.Column="1" Content="{lang:Localize CloneBrowse}" Classes="Secondary"
+                                    Margin="8,0,0,0" Command="{Binding BrowseCommand}"
+                                    AutomationProperties.Name="{lang:Localize CloneBrowse}"/>
+                        </Grid>
+                        <TextBlock Text="{lang:Localize CloneReferenceHint}"
+                                   TextWrapping="Wrap" FontSize="12"
+                                   Foreground="{StaticResource VGMutedBrush}"/>
+                    </StackPanel>
+
+                    <!-- Transcript -->
+                    <StackPanel Spacing="4">
+                        <Grid ColumnDefinitions="*, Auto">
+                            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                                <TextBlock Text="{lang:Localize CloneTranscriptLabel}" Classes="SectionLabel"/>
+                                <TextBlock Text="{lang:Localize CloneTranscriptOptional}" Classes="Hint"
+                                           VerticalAlignment="Center"
+                                           IsVisible="{Binding !TranscriptRequired}"/>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="{lang:Localize CloneTranscribe}" Classes="Secondary"
+                                    Command="{Binding TranscribeCommand}"
+                                    IsEnabled="{Binding !IsTranscribing}"
+                                    AutomationProperties.Name="{lang:Localize CloneTranscribe}"/>
+                        </Grid>
+                        <TextBox Text="{Binding Transcript}" AcceptsReturn="True" TextWrapping="Wrap"
+                                 MinHeight="72" MaxHeight="140" VerticalContentAlignment="Top"
+                                 AutomationProperties.Name="{lang:Localize CloneTranscriptLabel}"/>
+                    </StackPanel>
+
+                    <!-- Language -->
+                    <StackPanel Spacing="4" Orientation="Horizontal">
+                        <TextBlock Text="{lang:Localize CloneLanguageLabel}" Classes="SectionLabel"
+                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBox Text="{Binding Language}" Width="110" MaxWidth="110"
+                                 AutomationProperties.Name="{lang:Localize CloneLanguageLabel}"/>
+                    </StackPanel>
+
+                    <!-- Validation / error -->
+                    <Border Background="#FEF2F2" CornerRadius="8" Padding="14,10"
+                            BorderBrush="#FCA5A5" BorderThickness="1"
+                            IsVisible="{Binding ErrorText, Converter={x:Static ObjectConverters.IsNotNull}}">
+                        <TextBlock Text="{Binding ErrorText}" TextWrapping="Wrap" FontSize="13" Foreground="#991B1B"
+                                   AutomationProperties.LiveSetting="Assertive"/>
+                    </Border>
+
+                    <!-- Actions -->
+                    <Grid ColumnDefinitions="Auto, Auto, *, Auto">
+                        <ProgressBar Grid.Column="0" IsIndeterminate="True" IsVisible="{Binding IsBusy}"
+                                     Width="80" Height="16" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                        <Button Grid.Column="1" Content="{lang:Localize CloneSave}" Classes="Secondary"
+                                Command="{Binding SaveCommand}" Padding="18,8"
+                                AutomationProperties.Name="{lang:Localize CloneSave}"/>
+                        <Button Grid.Column="2" Content="{lang:Localize CloneSaveAndInstall}" Classes="Primary"
+                                Command="{Binding SaveAndInstallCommand}" Padding="18,8" Margin="8,0,0,0"
+                                HorizontalAlignment="Left"
+                                AutomationProperties.Name="{lang:Localize CloneSaveAndInstall}"/>
+                        <TextBlock Grid.Column="3" Text="{Binding StatusText}" Classes="Hint"
+                                   VerticalAlignment="Center" Margin="12,0,0,0"
+                                   AutomationProperties.LiveSetting="Polite"/>
+                    </Grid>
+                </StackPanel>
+
+                <!-- ===== Saved clones ===== -->
+                <StackPanel Margin="32,16,32,16" Spacing="10">
+                    <TextBlock Text="{lang:Localize CloneSavedTitle}"
+                               FontSize="17" FontWeight="SemiBold"
+                               Foreground="{StaticResource VGForegroundBrush}"/>
+
+                    <TextBlock Text="{lang:Localize CloneNoClones}" Classes="Hint"
+                               IsVisible="{Binding !Clones.Count}"/>
+
+                    <ItemsControl ItemsSource="{Binding Clones}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:CloneRow">
+                                <Border BorderBrush="{StaticResource VGBorderBrush}" BorderThickness="1"
+                                        CornerRadius="8" Padding="14,10" Margin="0,0,0,6">
+                                    <Grid ColumnDefinitions="*, Auto">
+                                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14"/>
+                                                <Border Classes="Badge BadgeInstalled" IsVisible="{Binding IsInstalled}"
+                                                        ToolTip.Tip="{lang:Localize Installed}">
+                                                    <TextBlock Text="{lang:Localize Installed}"/>
+                                                </Border>
+                                            </StackPanel>
+                                            <TextBlock Text="{Binding Detail}" Classes="Hint"/>
+                                            <TextBlock Text="{Binding Status}" Classes="Hint"
+                                                       Foreground="#B45309"
+                                                       AutomationProperties.LiveSetting="Polite"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6"
+                                                    VerticalAlignment="Center">
+                                            <Button Classes="Compact Secondary" Content="{lang:Localize PreviewVoice}"
+                                                    Command="{Binding $parent[ItemsControl].((vm:VoiceCloningViewModel)DataContext).PreviewCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding !IsBusy}"
+                                                    AutomationProperties.Name="{Binding Name, StringFormat='Preview {0}'}"/>
+                                            <Button Classes="Compact Primary" Content="{lang:Localize Install}"
+                                                    Command="{Binding $parent[ItemsControl].((vm:VoiceCloningViewModel)DataContext).ToggleInstalledCommand}"
+                                                    CommandParameter="{Binding}" IsVisible="{Binding !IsInstalled}"
+                                                    IsEnabled="{Binding !IsBusy}"
+                                                    AutomationProperties.Name="{Binding Name, StringFormat='Install {0} to SAPI'}"/>
+                                            <Button Classes="Compact Secondary" Content="{lang:Localize Uninstall}"
+                                                    Command="{Binding $parent[ItemsControl].((vm:VoiceCloningViewModel)DataContext).ToggleInstalledCommand}"
+                                                    CommandParameter="{Binding}" IsVisible="{Binding IsInstalled}"
+                                                    IsEnabled="{Binding !IsBusy}"
+                                                    AutomationProperties.Name="{Binding Name, StringFormat='Uninstall {0} from SAPI'}"/>
+                                            <Button Classes="Compact Secondary" Content="{lang:Localize CloneRemove}"
+                                                    Command="{Binding $parent[ItemsControl].((vm:VoiceCloningViewModel)DataContext).RemoveCommand}"
+                                                    CommandParameter="{Binding}" IsEnabled="{Binding !IsBusy}"
+                                                    AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- Footer -->
+        <Border Grid.Row="1" Background="{StaticResource VGAccentBrush}"
+                BorderBrush="{StaticResource VGBorderBrush}" BorderThickness="0,1,0,0"
+                Padding="32,14">
+            <Grid ColumnDefinitions="*, Auto">
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <Button Content="{lang:Localize Close}" Classes="Primary"
+                            Command="{Binding CloseCommand}" Padding="20,8"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+    </Grid>
+</Window>

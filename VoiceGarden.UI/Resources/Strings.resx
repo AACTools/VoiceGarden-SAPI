@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <root>
   <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
     <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
@@ -609,5 +609,126 @@
   </data>
   <data name="FilterInstalledOnly" xml:space="preserve">
     <value>Show installed voices only</value>
+  </data>
+  <data name="QwenCloudEngineName" xml:space="preserve">
+    <value>Qwen Cloud</value>
+  </data>
+  <data name="ShowExperimentalEngines" xml:space="preserve">
+    <value>Show experimental engines</value>
+  </data>
+  <data name="SelectVisibleEngineHint" xml:space="preserve">
+    <value>Select visible standard engines. Enable experimental engines individually.</value>
+  </data>
+  <data name="ExperimentalEngine" xml:space="preserve">
+    <value>Experimental</value>
+  </data>
+  <data name="PreparingPronunciationData" xml:space="preserve">
+    <value>Preparing pronunciation data…</value>
+  </data>
+  <data name="PronunciationDataFailed" xml:space="preserve">
+    <value>Could not prepare pronunciation data. Check your connection and try again.</value>
+  </data>
+  <!-- ===== Voice cloning ===== -->
+  <data name="CloneVoiceButton" xml:space="preserve">
+    <value>Clone a voice…</value>
+  </data>
+  <data name="CloneWindowTitle" xml:space="preserve">
+    <value>Clone a voice</value>
+  </data>
+  <data name="CloneIntro" xml:space="preserve">
+    <value>Make a new voice from a short recording. Everything stays on this computer.</value>
+  </data>
+  <data name="CloneNewTitle" xml:space="preserve">
+    <value>New cloned voice</value>
+  </data>
+  <data name="CloneNoTargetsHint" xml:space="preserve">
+    <value>Voice cloning needs a cloning-capable voice model. Download Qwen3-TTS local, PocketTTS or ZipVoice from the Voices tab first.</value>
+  </data>
+  <data name="CloneNameLabel" xml:space="preserve">
+    <value>Voice name</value>
+  </data>
+  <data name="CloneEngineLabel" xml:space="preserve">
+    <value>Voice model</value>
+  </data>
+  <data name="CloneEngineQwen3" xml:space="preserve">
+    <value>Qwen3-TTS local - accent and prosody cloned</value>
+  </data>
+  <data name="ClonePerformanceHint" xml:space="preserve">
+    <value>How fast a cloned voice speaks depends on its model and on your computer. PocketTTS is quick; the ZipVoice, Qwen3 and OmniVoice models can be noticeably slower.</value>
+  </data>
+  <data name="CloneReferenceLabel" xml:space="preserve">
+    <value>Reference recording</value>
+  </data>
+  <data name="CloneReferenceWatermark" xml:space="preserve">
+    <value>Choose a .wav recording</value>
+  </data>
+  <data name="CloneBrowse" xml:space="preserve">
+    <value>Browse…</value>
+  </data>
+  <data name="CloneReferenceHint" xml:space="preserve">
+    <value>10 to 30 seconds of clear speech from one person, with no music or background noise.</value>
+  </data>
+  <data name="CloneTranscriptLabel" xml:space="preserve">
+    <value>Transcript (the exact words in the recording)</value>
+  </data>
+  <data name="CloneTranscriptOptional" xml:space="preserve">
+    <value>Optional for this model</value>
+  </data>
+  <data name="CloneTranscribe" xml:space="preserve">
+    <value>Transcribe automatically</value>
+  </data>
+  <data name="CloneTranscribing" xml:space="preserve">
+    <value>Transcribing…</value>
+  </data>
+  <data name="CloneTranscribed" xml:space="preserve">
+    <value>Transcribed. Check the transcript against the recording.</value>
+  </data>
+  <data name="CloneTranscribeFailed" xml:space="preserve">
+    <value>Could not transcribe automatically. Type the words you hear.</value>
+  </data>
+  <data name="CloneLanguageLabel" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="CloneSave" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="CloneSaveAndInstall" xml:space="preserve">
+    <value>Save and install to SAPI</value>
+  </data>
+  <data name="CloneSaved" xml:space="preserve">
+    <value>Saved {0}.</value>
+  </data>
+  <data name="CloneSavedTitle" xml:space="preserve">
+    <value>Saved cloned voices</value>
+  </data>
+  <data name="CloneNoClones" xml:space="preserve">
+    <value>No cloned voices yet.</value>
+  </data>
+  <data name="CloneRemove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="CloneRemoved" xml:space="preserve">
+    <value>Removed {0}.</value>
+  </data>
+  <data name="ClonePreviewing" xml:space="preserve">
+    <value>Previewing…</value>
+  </data>
+  <data name="ClonePreviewText" xml:space="preserve">
+    <value>Hello. This is my cloned voice.</value>
+  </data>
+  <data name="CloneModelMissing" xml:space="preserve">
+    <value>The voice model or recording for this clone is missing.</value>
+  </data>
+  <data name="CloneNoTargets" xml:space="preserve">
+    <value>No cloning-capable voice model is installed.</value>
+  </data>
+  <data name="CloneTargetsFailed" xml:space="preserve">
+    <value>Could not list cloning-capable models.</value>
+  </data>
+  <data name="CloneBadRecording" xml:space="preserve">
+    <value>The recording could not be read.</value>
+  </data>
+  <data name="CloneSaveFailed" xml:space="preserve">
+    <value>The cloned voice could not be saved.</value>
   </data>
 </root>
