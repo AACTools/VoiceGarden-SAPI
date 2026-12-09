@@ -65,7 +65,9 @@ jobs:
     - uses: actions/upload-artifact@v4
       with:
         name: voice-garden-ui
-        path: ui-publish/VoiceGarden.UI.exe
+        path: |
+          ui-publish/VoiceGarden.UI.exe
+          ui-publish/voicegarden.cmd
 
   build-utilities:
     name: Build submodules
@@ -306,8 +308,9 @@ jobs:
         cp -r utilities-ARM64/* ARM64/ 2>/dev/null || true
         cp -r main-ARM64/* ARM64/ 2>/dev/null || true
 
-        # VoiceGarden.UI.exe goes to payload root
+        # VoiceGarden.UI.exe goes to payload root, with its command-line front door
         cp voice-garden-ui/VoiceGarden.UI.exe . 2>/dev/null || true
+        cp voice-garden-ui/voicegarden.cmd . 2>/dev/null || true
 
         # The Azure Speech SDK runtime chain is not shipped (local Narrator
         # voices dropped — TOS; the adapter never loads the SDK at runtime).
