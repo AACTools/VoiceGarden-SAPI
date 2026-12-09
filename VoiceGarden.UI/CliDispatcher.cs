@@ -6,7 +6,7 @@ namespace VoiceGarden.UI;
 /// <summary>
 /// CLI dispatcher for headless operation.
 /// </summary>
-public static class CliDispatcher
+public static partial class CliDispatcher
 {
     public static int Run(string[] args)
     {
@@ -28,6 +28,7 @@ public static class CliDispatcher
                 "unpromote" => RunUnpromote(args),
                 "models" => RunModels(args),
                 "localengines" => RunLocalEngines(args),
+                "clones" => CliCloneCommands.RunAsync(args).GetAwaiter().GetResult(),
                 "-h" or "--help" or "/?" => ShowHelp(),
                 _ => UnknownCommand(command)
             };

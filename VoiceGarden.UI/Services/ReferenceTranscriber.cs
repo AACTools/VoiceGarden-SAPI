@@ -1,0 +1,53 @@
+using System.Globalization;
+using System.Speech.Recognition;
+
+namespace VoiceGarden.UI.Services;
+
+/// <summary>
+/// On-device transcription of a reference recording for voice cloning —
+/// the transcript is what lets Qwen3 in-context cloning (and ZipVoice)
+/// preserve accent and prosody. Mirrors VoiceGarden-AVSynth's
+/// ReferenceTranscriber: best effort, falls back to typing it by hand.
+/// </summary>
+public static class ReferenceTranscriber
+{
+    /// <summary>
+    /// Transcribe a WAV file with the installed Windows recognizer for
+    /// <paramref name="bcp47"/>. Returns null when no recognizer is
+    /// installed for that language or the audio could not be read — the
+    /// caller then asks for the transcript manually.
+    /// </summary>
+    public static string? Transcribe(string wavPath, string bcp47)
+    {
+        if (!File.Exists(wavPath)) return null;
+        try
+        {
+            var culture = CultureInfo.GetCultureInfo(string.IsNullOrWhiteSpace(bcp47) ? "en-US" : bcp47);
+            using var recognizer = new SpeechRecognitionEngine(culture);
+            recognizer.LoadGrammar(new DictationGrammar());
+            recognizer.SetInputToWaveFile(wavPath);
+
+            // Recognize() yields one phrase per call until the audio runs out.
+            var phrases = new List<string>();
+            for (var i = 0; i < 64; i++)
+            {
+                var result = recognizer.Recognize();
+                if (result == null) break;
+                if (!string.IsNullOrWhiteSpace(result.Text)) phrases.Add(result.Text.Trim());
+            }
+            return phrases.Count == 0 ? null : string.Join(" ", phrases);
+        }
+        catch (ArgumentException)
+        {
+            return null; // no recognizer installed for the culture
+        }
+        catch (InvalidOperationException)
+        {
+            return null; // recognizer cannot start / unreadable audio
+        }
+        catch (System.Runtime.InteropServices.COMException)
+        {
+            return null;
+        }
+    }
+}

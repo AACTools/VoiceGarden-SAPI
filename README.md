@@ -42,15 +42,30 @@ VoiceGarden.UI.exe validate --engine azure --voice en-US-JennyNeural --key KEY -
 VoiceGarden.UI.exe localengines list                          # GGUF engines + install state
 VoiceGarden.UI.exe localengines download qwen3-local          # download GGUFs from HuggingFace
 VoiceGarden.UI.exe localengines promote-all                   # promote voices to SAPI (needs admin)
+VoiceGarden.UI.exe clones targets                              # models on this machine that can clone
+VoiceGarden.UI.exe clones create Mum kyutai-en-pocket-tts-int8 mum.wav --install   # clone + install (needs admin)
+VoiceGarden.UI.exe clones list                                 # saved cloned voices
 ```
 
 ### Local GGUF engines (Qwen3-TTS, OmniVoice)
 
-`localengines` manages the GGUF-based offline engines (rust-tts-wrapper 1.6.5+):
-- **qwen3-local** — Qwen3-TTS 0.6B (10 languages, default timbre; any reference WAV works zero-shot). Models from [willwade/qwen3-tts-0.6b-gguf](https://huggingface.co/willwade/qwen3-tts-0.6b-gguf). f16 is CPU-heavy (~2.3 GB RAM, several× realtime)
-- **omnivoice-local** — 600+ languages, voice cloning from a reference clip. Models from [Serveurperso/OmniVoice-GGUF](https://huggingface.co/Serveurperso/OmniVoice-GGUF)
+`localengines` manages the GGUF-based offline engines (rust-tts-wrapper 1.6.5+, **experimental**: only in builds made with `-p:EnableExperimentalLocalEngines=true`):
+- **qwen3-local** — Qwen3-TTS 0.6B (10 languages, default timbre; clones from a reference WAV + transcript). Models from [willwade/qwen3-tts-0.6b-gguf](https://huggingface.co/willwade/qwen3-tts-0.6b-gguf). CPU-heavy; speed varies a lot by machine (q8 is roughly half the weight of f16)
+- **omnivoice-local** — 600+ languages. Models from [Serveurperso/OmniVoice-GGUF](https://huggingface.co/Serveurperso/OmniVoice-GGUF). Cloning is not available through the wrapper's C ABI yet ([rust-tts-wrapper#166](https://github.com/AACTools/rust-tts-wrapper/issues/166))
 
 Models live in `%LOCALAPPDATA%\VoiceGardenSAPIAdapter\engines\<engine>`; promotion writes `Local-<engine>-<voice>` SAPI tokens (one per language for qwen3, single voice for OmniVoice).
+
+### Voice cloning
+
+Make a voice from a short recording — **Voices → "Clone a voice…"**, or the `clones` commands above. Everything stays on the computer.
+
+| Model | How it clones | Transcript |
+|---|---|---|
+| **PocketTTS** (`kyutai-en-pocket-tts*`) | zero-shot from the reference clip (fast — near realtime on a typical CPU) | not needed |
+| **ZipVoice** (`zipvoice-*`) | zero-shot from the reference clip | required |
+| **Qwen3-TTS local** (experimental) | in-context cloning — accent and prosody, not just timbre | required |
+
+The transcript can be filled in automatically (Windows speech recognition) and edited. The reference is copied and normalised to 24 kHz mono under `%LOCALAPPDATA%\VoiceGardenSAPIAdapter\clones\<name>`; installing writes a `Clone-<name>` SAPI token. Cloned voices use the same adapter path as every other voice (word highlighting included).
 
 ## System Requirements
 
@@ -104,7 +119,9 @@ Models live in `%LOCALAPPDATA%\VoiceGardenSAPIAdapter\engines\<engine>`; promoti
 | `VoiceGardenSAPIAdapter/RustTts/` | C++ wrapper for the Rust DLL (dynamic loading, ABI canary, callback marshalling) |
 | `VoiceGarden.UI/` | Avalonia UI app — configuration, model management, voice preview, analytics |
 | `VoiceGarden.UI/Services/PiperSidecarGenerator.cs` | Generates piper `*.onnx.json` sidecars for sherpa-layout voices (piper config format; dormant-ready for engines that consume them) |
-| `VoiceGarden.UI.Tests/` | xunit tests: sidecar generator units |
+| `VoiceGarden.UI/Services/VoiceCloneService.cs` | Voice cloning: clone store, reference normalisation (24 kHz mono), `Clone-<name>` SAPI token mapping |
+| `VoiceGarden.UI.Tests/` | xunit tests: sidecar generator, local engines, voice cloning |
+| `assets/` + `scripts/generate-icons.py` | Brand icon source (shared with VoiceGarden-AVSynth) and the script that derives app.ico, logos and the installer icon |
 | `SherpaOnnx/` | Model discovery (voice enumerator scans for installed models) |
 | `Setup/` + `SetupLauncher/` | WiX MSI package + setup.exe bootstrapper |
 
@@ -189,6 +206,14 @@ $s.Speak("Hello, this is a test.")
 ```
 
 Output: `installer-output\VoiceGardenSAPIAdapter.msi`
+
+### Icons
+
+The app, bootstrapper, MSI and docs share one icon (the VoiceGarden homepage artwork, as used by VoiceGarden-AVSynth). Source SVG and PNG masters live in `assets/`; after changing them regenerate every derived file:
+
+```powershell
+python scripts\generate-icons.py     # app.ico, setup.ico, logo PNGs (needs Pillow)
+```
 
 ### CI
 GitHub Actions workflow at `.github/workflows/msbuild.yml` builds all components on every push:

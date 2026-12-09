@@ -898,6 +898,14 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
     }
 #endif
 
+    // floravox is not supported by VoiceGarden (product decision, 2026-10).
+    // Refuse a hand-written token here rather than hand it to the wrapper.
+    if (lowerType == "floravox")
+    {
+        LogWarn("RustTts: floravox voices are not supported in this release");
+        return false;
+    }
+
     // All engine types are handled by rust-tts-wrapper.
     // Read credentials for the engine.
 
@@ -1043,7 +1051,26 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
                 // directory names so the wrapper's registry lookup succeeds.
                 MigrateLegacySherpaModelDir(p, modelId, m_cpToken);
                 std::replace(basePath.begin(), basePath.end(), '\\', '/');
-                credsJson = "{\"modelId\":\"" + modelId + "\",\"modelPath\":\"" + basePath + "\"}";
+                // Built with nlohmann so the reference transcript (free text:
+                // quotes, newlines, non-ASCII) is escaped correctly.
+                nlohmann::json sherpaCreds = {
+                    {"modelId", modelId},
+                    {"modelPath", basePath},
+                };
+                // Cloned voice (pocket-tts / zipvoice zero-shot): the token's
+                // ReferenceAudio / ReferenceText values become the wrapper's
+                // referenceAudio / referenceText credentials (rust-tts-wrapper
+                // sherpaonnx engine). The transcript is required by zipvoice.
+                CSpDynamicString pszRefAudio, pszRefText;
+                if (!CheckHrNotFound(pConfigKey->GetStringValue(L"ReferenceAudio", &pszRefAudio)) && pszRefAudio.m_psz)
+                {
+                    std::string refAudio = WStringToUTF8(std::wstring(pszRefAudio.m_psz));
+                    std::replace(refAudio.begin(), refAudio.end(), '\\', '/');
+                    sherpaCreds["referenceAudio"] = refAudio;
+                    if (!CheckHrNotFound(pConfigKey->GetStringValue(L"ReferenceText", &pszRefText)) && pszRefText.m_psz)
+                        sherpaCreds["referenceText"] = WStringToUTF8(std::wstring(pszRefText.m_psz));
+                }
+                credsJson = sherpaCreds.dump();
                 LogInfo("RustTts: SherpaOnnx credentials: {}", credsJson);
             }
             else
@@ -1130,12 +1157,13 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
             sapiLen = static_cast<ULONG>(charLen);
             emit = true;
         }
-        else if (charOffset < 0 && word && *word && !m_plainSpeakText.empty())
+        else if (word && *word && !m_plainSpeakText.empty())
         {
-            // The engine reports no source coordinates (qwen3-local,
-            // omnivoice-local) but carries the word text: recover the
-            // position by locating it in the plain text we sent (monotonic
-            // scan, so repeated words advance).
+            // The engine reports no usable source coordinates (qwen3-local
+            // and omnivoice-local send -1/-1 in rust-tts-wrapper <= 1.16 and
+            // 0/0 in >= 1.17) but carries the word text: recover the position
+            // by locating it in the plain text we sent (monotonic scan, so
+            // repeated words advance).
             //
             // Degenerate events (position 0 / length 0) are NOT emitted:
             // System.Speech's OnSpeakProgress does substring math on them

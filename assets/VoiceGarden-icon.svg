@@ -1,0 +1,258 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>VoiceGarden macOS icon</title>
+  <desc>The full VoiceGarden homepage artwork: an orange flower surrounded by colourful speech bubbles.</desc>
+  <defs>
+    <linearGradient id="app-tile" x1="0%" y1="0%" x2="75%" y2="100%">
+      <stop stop-color="#245962"/>
+      <stop offset=".54" stop-color="#123E48"/>
+      <stop offset="1" stop-color="#081F30"/>
+    </linearGradient>
+    <radialGradient id="app-light" cx="42%" cy="37%" r="66%">
+      <stop stop-color="#9EDBC4" stop-opacity=".20"/>
+      <stop offset="1" stop-color="#9EDBC4" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="app-rim" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop stop-color="#A4DCCF" stop-opacity=".56"/>
+      <stop offset=".55" stop-color="#76B4B1" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#051827" stop-opacity=".8"/>
+    </linearGradient>
+    <filter id="app-depth" x="-20%" y="-20%" width="140%" height="150%">
+      <feGaussianBlur stdDeviation="18"/>
+    </filter>
+  </defs>
+  <rect x="104" y="126" width="816" height="806" rx="182" fill="#031722" opacity=".52" filter="url(#app-depth)"/>
+  <rect x="99" y="94" width="826" height="826" rx="184" fill="url(#app-tile)"/>
+  <rect x="99" y="94" width="826" height="826" rx="184" fill="url(#app-light)"/>
+  <rect x="103" y="98" width="818" height="818" rx="180" fill="none" stroke="url(#app-rim)" stroke-width="7"/>
+  <!-- The supplied homepage artwork is retained in full. -->
+  <g transform="translate(79 58) scale(1.14)">
+    <defs>
+
+        <linearGradient id="grad-flower-petal" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FFCA3A" />
+          <stop offset="52%" stop-color="#FF7B29" />
+          <stop offset="100%" stop-color="#F24C3D" />
+        </linearGradient>
+
+        <linearGradient id="grad-flower-ring" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FFE659" />
+          <stop offset="100%" stop-color="#F59E22" />
+        </linearGradient>
+
+        <linearGradient id="grad-teal-core" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#177E89" />
+          <stop offset="100%" stop-color="#084C61" />
+        </linearGradient>
+
+        <linearGradient id="grad-leaf" x1="15%" y1="0%" x2="85%" y2="100%">
+          <stop offset="0%" stop-color="#A7D44B" />
+          <stop offset="50%" stop-color="#48A856" />
+          <stop offset="100%" stop-color="#1E6B52" />
+        </linearGradient>
+
+        <linearGradient id="grad-stem" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#17616E" />
+          <stop offset="100%" stop-color="#0A3B4C" />
+        </linearGradient>
+
+        <linearGradient id="grad-cyan-blue" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#5CE1E6" />
+          <stop offset="55%" stop-color="#279AF1" />
+          <stop offset="100%" stop-color="#1C5D99" />
+        </linearGradient>
+
+        <linearGradient id="grad-orange-coral" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FFA62B" />
+          <stop offset="55%" stop-color="#FF6B35" />
+          <stop offset="100%" stop-color="#E63946" />
+        </linearGradient>
+
+        <linearGradient id="grad-yellow-gold" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FFE14D" />
+          <stop offset="100%" stop-color="#F28F1C" />
+        </linearGradient>
+
+        <linearGradient id="grad-pink-magenta" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#FF8FA3" />
+          <stop offset="55%" stop-color="#F25C8A" />
+          <stop offset="100%" stop-color="#C9186A" />
+        </linearGradient>
+
+        <linearGradient id="grad-green-emerald" x1="0%" y1="0%" x2="0%" y2="100%">
+          <stop offset="0%" stop-color="#8AC926" />
+          <stop offset="55%" stop-color="#2B9348" />
+          <stop offset="100%" stop-color="#135D4E" />
+        </linearGradient>
+      </defs>
+
+
+      <ellipse cx="380" cy="726" rx="196" ry="11" fill="#638CA4" opacity="0.85" />
+
+
+      <g id="surrounding-bubbles">
+
+        <path d="M 356 72 C 372 72 384 86 382 104 C 380 124 366 142 350 158 C 350 134 342 116 336 102 C 330 86 340 72 356 72 Z" fill="url(#grad-cyan-blue)" />
+
+
+        <path d="M 406 72 C 416 72 424 80 422 92 C 420 104 410 114 402 122 C 402 108 398 98 394 90 C 390 80 396 72 406 72 Z" fill="url(#grad-cyan-blue)" />
+
+
+        <circle cx="312" cy="90" r="10" fill="url(#grad-orange-coral)" />
+
+
+        <path d="M 396 116 C 402 126 406 136 406 146 C 406 154 400 160 394 160 C 388 160 382 154 382 146 C 382 136 388 126 396 116 Z" fill="url(#grad-orange-coral)" />
+
+
+        <path d="M 270 100 C 304 100 330 124 330 154 C 330 172 320 188 306 198 L 318 222 L 288 206 C 282 208 276 208 270 208 C 236 208 210 184 210 154 C 210 124 236 100 270 100 Z" fill="url(#grad-cyan-blue)" />
+        <circle cx="246" cy="154" r="7.5" fill="#0A2E3D" />
+        <circle cx="270" cy="154" r="7.5" fill="#0A2E3D" />
+        <circle cx="294" cy="154" r="7.5" fill="#0A2E3D" />
+
+
+        <path d="M 466 88 C 498 88 522 112 522 142 C 522 172 498 194 468 196 L 444 214 L 448 190 C 426 182 412 164 412 142 C 412 112 436 88 466 88 Z" fill="url(#grad-orange-coral)" />
+
+
+        <circle cx="542" cy="134" r="13" fill="url(#grad-yellow-gold)" />
+
+
+        <path d="M 558 154 C 590 154 614 178 614 206 C 614 234 590 256 560 258 L 534 276 L 540 252 C 518 244 504 226 504 206 C 504 178 528 154 558 154 Z" fill="url(#grad-cyan-blue)" />
+        <circle cx="536" cy="206" r="7.5" fill="#0A2E3D" />
+        <circle cx="558" cy="206" r="7.5" fill="#0A2E3D" />
+        <circle cx="580" cy="206" r="7.5" fill="#0A2E3D" />
+
+
+        <circle cx="486" cy="204" r="9.5" fill="url(#grad-green-emerald)" />
+
+
+        <path d="M 186 150 C 198 150 206 160 204 174 C 200 194 202 212 208 228 C 188 218 174 200 170 178 C 168 162 174 150 186 150 Z" fill="url(#grad-pink-magenta)" />
+
+
+        <path d="M 148 192 C 162 192 174 204 178 222 C 160 226 144 222 136 212 C 132 202 138 192 148 192 Z" fill="url(#grad-green-emerald)" />
+
+
+        <path d="M 232 206 C 242 206 248 216 244 228 C 240 238 232 246 226 254 C 224 242 220 232 218 222 C 218 212 224 206 232 206 Z" fill="url(#grad-yellow-gold)" />
+
+
+        <path d="M 142 230 L 184 230 C 214 230 234 250 234 280 C 234 310 214 330 184 330 L 166 330 L 166 356 L 142 330 C 112 330 92 310 92 280 C 92 250 112 230 142 230 Z" fill="url(#grad-orange-coral)" />
+
+
+        <circle cx="238" cy="316" r="7" fill="url(#grad-orange-coral)" />
+
+
+        <path d="M 212 330 C 228 330 238 344 238 362 C 238 380 246 398 258 412 C 226 404 202 384 196 356 C 194 340 200 330 212 330 Z" fill="url(#grad-cyan-blue)" />
+
+
+        <path d="M 254 330 C 264 330 270 340 266 352 C 262 362 256 372 254 382 C 250 370 246 360 244 348 C 244 336 248 330 254 330 Z" fill="url(#grad-green-emerald)" />
+
+
+        <circle cx="86" cy="316" r="8.5" fill="url(#grad-cyan-blue)" />
+        <path d="M 110 334 C 134 334 152 354 152 378 C 152 402 134 420 112 422 L 106 444 L 94 418 C 78 410 68 396 68 378 C 68 354 86 334 110 334 Z" fill="url(#grad-cyan-blue)" />
+
+
+        <circle cx="86" cy="426" r="11" fill="url(#grad-yellow-gold)" />
+        <path d="M 102 446 C 114 446 122 460 124 478 C 128 504 140 526 160 542 C 124 532 98 506 90 472 C 86 456 92 446 102 446 Z" fill="url(#grad-green-emerald)" />
+
+
+        <path d="M 156 382 C 152 434 162 486 196 534 C 206 546 218 556 232 564 C 180 546 144 504 134 452 C 128 424 138 398 156 382 Z" fill="url(#grad-pink-magenta)" />
+
+
+        <circle cx="136" cy="552" r="8" fill="url(#grad-orange-coral)" />
+        <path d="M 152 544 C 164 568 188 580 226 584 C 276 588 324 598 354 636 C 322 618 282 614 234 614 C 184 614 156 592 152 544 Z" fill="url(#grad-orange-coral)" />
+
+
+        <circle cx="238" cy="640" r="9.5" fill="url(#grad-yellow-gold)" />
+        <path d="M 296 618 C 324 618 346 636 356 664 C 360 674 364 682 368 688 C 344 676 322 674 298 674 C 274 674 260 660 262 642 C 264 628 278 618 296 618 Z" fill="url(#grad-cyan-blue)" />
+
+
+        <path d="M 526 284 C 546 284 560 300 558 324 C 554 366 530 400 492 414 C 508 390 516 364 514 334 C 512 306 514 284 526 284 Z" fill="url(#grad-yellow-gold)" />
+
+
+        <path d="M 502 330 C 510 330 514 340 512 352 C 510 364 504 374 498 384 C 498 370 494 358 492 346 C 490 336 494 330 502 330 Z" fill="url(#grad-orange-coral)" />
+
+
+        <path d="M 622 244 C 646 244 662 264 660 292 C 658 320 640 342 614 360 C 622 336 620 314 612 294 C 604 274 606 244 622 244 Z" fill="url(#grad-yellow-gold)" />
+
+
+        <circle cx="634" cy="224" r="7.5" fill="url(#grad-yellow-gold)" />
+        <path d="M 586 262 C 594 262 600 270 598 280 C 596 288 590 294 584 300 C 584 290 580 282 578 274 C 576 266 580 262 586 262 Z" fill="url(#grad-cyan-blue)" />
+        <path d="M 604 302 C 612 312 616 324 614 336 C 612 346 604 352 596 352 C 598 340 598 326 594 314 C 592 306 598 302 604 302 Z" fill="url(#grad-green-emerald)" />
+
+
+        <circle cx="672" cy="332" r="11" fill="url(#grad-pink-magenta)" />
+        <path d="M 650 352 C 674 352 692 370 692 394 C 692 418 674 436 650 436 C 644 436 638 434 632 432 L 606 446 L 616 420 C 610 412 608 404 608 394 C 608 370 626 352 650 352 Z" fill="url(#grad-cyan-blue)" />
+
+
+        <circle cx="674" cy="442" r="8" fill="url(#grad-green-emerald)" />
+        <path d="M 634 446 C 658 446 676 464 676 486 C 676 508 658 524 634 524 C 624 524 614 526 604 532 L 584 544 L 592 516 C 590 506 590 496 592 486 C 594 464 612 446 634 446 Z" fill="url(#grad-pink-magenta)" />
+
+
+        <circle cx="638" cy="532" r="7.5" fill="url(#grad-cyan-blue)" />
+        <path d="M 588 530 C 600 530 606 542 602 558 C 594 584 568 606 524 618 C 534 604 534 592 522 586 C 546 578 564 562 574 542 C 578 534 582 530 588 530 Z" fill="url(#grad-yellow-gold)" />
+        <path d="M 614 536 C 628 536 636 550 632 568 C 626 592 604 610 572 618 C 584 604 590 588 594 568 C 596 550 604 536 614 536 Z" fill="url(#grad-green-emerald)" />
+
+
+        <path d="M 458 584 C 492 584 518 608 518 638 C 518 668 492 690 460 690 C 446 690 434 692 422 696 L 406 704 L 408 674 C 404 662 402 650 402 638 C 402 608 426 584 458 584 Z" fill="url(#grad-pink-magenta)" />
+        <path d="M 552 614 C 558 626 558 640 548 652 C 540 662 528 666 518 666 C 524 654 528 642 530 630 C 532 618 542 612 552 614 Z" fill="url(#grad-green-emerald)" />
+      </g>
+
+
+      <g id="leaves-and-stem">
+
+        <path d="M 356 442 C 366 442 372 452 372 466 L 372 496 C 362 484 352 472 346 458 C 344 448 348 442 356 442 Z" fill="url(#grad-orange-coral)" />
+        <path d="M 404 442 C 394 442 388 452 388 466 L 388 496 C 398 484 408 472 414 458 C 416 448 412 442 404 442 Z" fill="url(#grad-cyan-blue)" />
+
+
+        <rect x="372" y="368" width="16" height="338" rx="8" fill="url(#grad-stem)" />
+
+
+        <path d="M 164 360 C 194 396 236 412 284 432 C 338 454 370 500 372 586 C 288 576 226 544 190 488 C 160 442 154 396 164 360 Z" fill="url(#grad-leaf)" />
+
+        <path d="M 180 398 C 216 448 264 486 322 520 C 346 534 362 552 372 574" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" />
+        <path d="M 244 452 L 244 416" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" />
+        <path d="M 284 494 L 244 494" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" />
+
+
+        <path d="M 596 360 C 566 396 524 412 476 432 C 422 454 390 500 388 586 C 472 576 534 544 570 488 C 600 442 606 396 596 360 Z" fill="url(#grad-leaf)" />
+
+        <path d="M 580 398 C 544 448 496 486 438 520 C 414 534 398 552 388 574" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" />
+        <path d="M 516 452 L 516 416" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" />
+        <path d="M 476 494 L 516 494" fill="none" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" />
+      </g>
+
+
+      <g id="center-flower">
+
+
+        <path d="M 338 258 L 338 206 C 338 176 356 160 380 160 C 404 160 422 176 422 206 L 422 258 Z" fill="url(#grad-flower-petal)" />
+
+        <g transform="rotate(72 380 314)">
+          <path d="M 338 258 L 338 206 C 338 176 356 160 380 160 C 404 160 422 176 422 206 L 422 258 Z" fill="url(#grad-flower-petal)" />
+        </g>
+
+        <g transform="rotate(144 380 314)">
+          <path d="M 338 258 L 338 206 C 338 176 356 160 380 160 C 404 160 422 176 422 206 L 422 258 Z" fill="url(#grad-flower-petal)" />
+        </g>
+
+        <g transform="rotate(216 380 314)">
+          <path d="M 338 258 L 338 206 C 338 176 356 160 380 160 C 404 160 422 176 422 206 L 422 258 Z" fill="url(#grad-flower-petal)" />
+        </g>
+
+        <g transform="rotate(288 380 314)">
+          <path d="M 338 258 L 338 206 C 338 176 356 160 380 160 C 404 160 422 176 422 206 L 422 258 Z" fill="url(#grad-flower-petal)" />
+        </g>
+
+
+        <g stroke="#F59E22" stroke-width="4" stroke-linecap="round" opacity="0.65">
+          <line x1="380" y1="226" x2="380" y2="254" transform="rotate(36 380 314)" />
+          <line x1="380" y1="226" x2="380" y2="254" transform="rotate(108 380 314)" />
+          <line x1="380" y1="226" x2="380" y2="254" transform="rotate(180 380 314)" />
+          <line x1="380" y1="226" x2="380" y2="254" transform="rotate(252 380 314)" />
+          <line x1="380" y1="226" x2="380" y2="254" transform="rotate(324 380 314)" />
+        </g>
+
+
+        <circle cx="380" cy="314" r="64" fill="url(#grad-flower-ring)" />
+        <circle cx="380" cy="314" r="38" fill="url(#grad-teal-core)" />
+      </g>
+  </g>
+</svg>
