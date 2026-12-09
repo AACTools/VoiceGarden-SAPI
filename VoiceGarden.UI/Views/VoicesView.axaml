@@ -22,15 +22,18 @@
         </Border>
 
         <!-- Header + primary actions -->
-        <Grid Grid.Row="1" ColumnDefinitions="*, Auto, Auto" Margin="0,0,0,12">
+        <Grid Grid.Row="1" ColumnDefinitions="*, Auto, Auto, Auto" Margin="0,0,0,12">
             <StackPanel Grid.Column="0" Spacing="4">
                 <TextBlock Text="{lang:Localize TabVoicesTitle}" Classes="PageTitle"/>
                 <TextBlock Text="{lang:Localize TabVoicesIntro}" Classes="Hint"/>
             </StackPanel>
-            <Button Grid.Column="1" Content="{lang:Localize LoadVoices}" Classes="Primary" Margin="0,0,10,0"
+            <Button Grid.Column="1" Content="{lang:Localize CloneVoiceButton}" Margin="0,0,10,0"
+                    Click="OnCloneVoiceClick"
+                    AutomationProperties.Name="{lang:Localize CloneVoiceButton}"/>
+            <Button Grid.Column="2" Content="{lang:Localize LoadVoices}" Classes="Primary" Margin="0,0,10,0"
                     Command="{Binding LoadVoicesCommand}"
                     AutomationProperties.Name="{lang:Localize LoadVoices}"/>
-            <Button Grid.Column="2" Content="{lang:Localize RefreshInstalled}"
+            <Button Grid.Column="3" Content="{lang:Localize RefreshInstalled}"
                     Command="{Binding RefreshInstalledCommand}"
                     AutomationProperties.Name="{lang:Localize RefreshInstalled}"/>
         </Grid>
