@@ -273,6 +273,17 @@ public partial class VoicesViewModel : ObservableObject
             }
 
             await RefreshInstalledStatus();
+
+            // Voices installed before 0.7.1 record no sample rate, and the
+            // adapter then plays them at 24 kHz whatever their model is. Bring
+            // them up to date whenever voices load (a no-op from the second time).
+            var repaired = await Task.Run(SherpaModelService.RepairPromotedSampleRates);
+            if (repaired > 0)
+            {
+                await RefreshInstalledStatus();
+                notes.Add(Loc.GetString("VoicesSampleRateFixed", repaired));
+            }
+
             RebuildFilterOptions();
             MarkDuplicateNames();
             ApplyFilter();

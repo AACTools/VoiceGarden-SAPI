@@ -29,6 +29,8 @@
     <!-- Cloning core only (store/validate/token/WAV); the catalog-bound half
          drags in the sherpa catalog + promotion services. -->
     <Compile Include="..\VoiceGarden.UI\Services\VoiceCloneService.cs" Link="Services\VoiceCloneService.cs" />
+    <!-- What an installed offline voice records (pure); the registry writers live in SherpaModelService. -->
+    <Compile Include="..\VoiceGarden.UI\Services\SherpaTokenValues.cs" Link="Services\SherpaTokenValues.cs" />
   </ItemGroup>
 
 </Project>
