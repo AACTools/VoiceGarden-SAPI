@@ -124,6 +124,9 @@ public static partial class CliDispatcher
         Console.WriteLine();
         Console.WriteLine("Run without arguments to launch the GUI.");
         Console.WriteLine();
+        Console.WriteLine("From a console, prefer `voicegarden` (voicegarden.cmd beside this program):");
+        Console.WriteLine("it runs the same command, waits for it, and returns its exit code.");
+        Console.WriteLine();
         return 0;
     }
 

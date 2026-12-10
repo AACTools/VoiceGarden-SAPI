@@ -28,24 +28,32 @@ All engines support **word boundary events** for word highlighting in AAC softwa
 5. Click **Install to SAPI** to promote voices to the Windows registry.
 6. Restart your SAPI application (e.g., Grid 3) — the new voices appear in the voice list.
 
-### CLI mode
-VoiceGarden.UI.exe doubles as a command-line tool:
+### Command line
+`VoiceGarden.UI.exe` is also a command-line tool. Run it through `voicegarden`, a small
+launcher installed beside it, from PowerShell, Windows Terminal or cmd:
 
+```powershell
+cd "$env:ProgramFiles(x86)\VoiceGardenSAPI"
+.\voicegarden status                    # show registration status
+.\voicegarden voices                    # list all SAPI voices
+.\voicegarden models list               # list downloaded SherpaOnnx models
+.\voicegarden models download <id>      # download a model
+.\voicegarden models promote-all        # promote all models to SAPI (needs admin)
+.\voicegarden promote --engine google --voice en-US-Wavenet-D --key API_KEY
+.\voicegarden validate --engine azure --voice en-US-JennyNeural --key KEY --region uksouth
+.\voicegarden localengines list                          # GGUF engines + install state
+.\voicegarden localengines download qwen3-local          # download GGUFs from HuggingFace
+.\voicegarden localengines promote-all                   # promote voices to SAPI (needs admin)
+.\voicegarden clones targets                              # models on this machine that can clone
+.\voicegarden clones create Mum kyutai-en-pocket-tts-int8 mum.wav --install   # clone + install (needs admin)
+.\voicegarden clones list                                 # saved cloned voices
 ```
-VoiceGarden.UI.exe status                    # show registration status
-VoiceGarden.UI.exe voices                    # list all SAPI voices
-VoiceGarden.UI.exe models list               # list downloaded SherpaOnnx models
-VoiceGarden.UI.exe models download <id>      # download a model
-VoiceGarden.UI.exe models promote-all        # promote all models to SAPI (needs admin)
-VoiceGarden.UI.exe promote --engine google --voice en-US-Wavenet-D --key API_KEY
-VoiceGarden.UI.exe validate --engine azure --voice en-US-JennyNeural --key KEY --region uksouth
-VoiceGarden.UI.exe localengines list                          # GGUF engines + install state
-VoiceGarden.UI.exe localengines download qwen3-local          # download GGUFs from HuggingFace
-VoiceGarden.UI.exe localengines promote-all                   # promote voices to SAPI (needs admin)
-VoiceGarden.UI.exe clones targets                              # models on this machine that can clone
-VoiceGarden.UI.exe clones create Mum kyutai-en-pocket-tts-int8 mum.wav --install   # clone + install (needs admin)
-VoiceGarden.UI.exe clones list                                 # saved cloned voices
-```
+
+`voicegarden` runs the same command in VoiceGarden.UI.exe, waits for it to finish, and
+returns its exit code. Calling VoiceGarden.UI.exe directly works too, with one difference:
+it is a windowed program, so PowerShell returns to the prompt straight away and the output
+arrives a moment later. Piping it (`.\VoiceGarden.UI.exe status | Out-Host`) makes PowerShell
+wait. In scripts, pipe the output or use `voicegarden`, so the exit code is the command's.
 
 ### Local GGUF engines (Qwen3-TTS, OmniVoice)
 
