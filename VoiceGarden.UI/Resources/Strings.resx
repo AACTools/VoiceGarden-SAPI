@@ -541,6 +541,9 @@
   <data name="VoicesLoaded" xml:space="preserve">
     <value>Loaded {0} voices</value>
   </data>
+  <data name="VoicesSampleRateFixed" xml:space="preserve">
+    <value>Updated {0} installed voices to their model's audio format, so they play at the right speed</value>
+  </data>
   <data name="VoicesFetchFailed" xml:space="preserve">
     <value>{0}: {1}</value>
   </data>

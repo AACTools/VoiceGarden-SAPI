@@ -14,7 +14,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
-    <PackageReference Include="RustTtsWrapper.Bindings" Version="1.18.0" />
+    <PackageReference Include="RustTtsWrapper.Bindings" Version="1.18.1" />
   </ItemGroup>
 
   <!--
@@ -29,6 +29,8 @@
     <!-- Cloning core only (store/validate/token/WAV); the catalog-bound half
          drags in the sherpa catalog + promotion services. -->
     <Compile Include="..\VoiceGarden.UI\Services\VoiceCloneService.cs" Link="Services\VoiceCloneService.cs" />
+    <!-- What an installed offline voice records (pure); the registry writers live in SherpaModelService. -->
+    <Compile Include="..\VoiceGarden.UI\Services\SherpaTokenValues.cs" Link="Services\SherpaTokenValues.cs" />
   </ItemGroup>
 
 </Project>

@@ -85,6 +85,13 @@ public class SherpaModelService
 
         /// <summary>Language tag from the catalog (e.g. "urd", "nl_BE", "en"). Empty when unknown.</summary>
         public string Language { get; set; } = "";
+
+        /// <summary>
+        /// The model's sample rate in Hz as the catalog states it; null when
+        /// the catalog gives none. It is written into the installed voice,
+        /// where the SAPI adapter reads it to choose its audio format.
+        /// </summary>
+        public int? SampleRate { get; set; }
     }
 
     private static readonly object CatalogLock = new();
@@ -477,9 +484,10 @@ public class SherpaModelService
     }
 
     /// <summary>
-    /// Fill Gender/Quality on installed models from the bundled catalog
-    /// (single load), so promotion can write them into the SAPI token
-    /// attributes. Models missing from the catalog keep Neutral/empty.
+    /// Fill Gender/Quality/Language/SampleRate on installed models from the
+    /// catalog the speech runtime carries (single load), so promotion can
+    /// write them into the SAPI token. Models missing from the catalog keep
+    /// the defaults.
     /// </summary>
     private static void EnrichWithCatalog(List<InstalledModel> models)
     {
@@ -494,6 +502,7 @@ public class SherpaModelService
                 model.Gender = DeriveSherpaGender(cat.Id, cat.Name, cat.NumSpeakers ?? 1);
                 model.Language = cat.Language?.FirstOrDefault()?.LangCode
                     ?? cat.Language?.FirstOrDefault()?.LanguageName ?? "";
+                model.SampleRate = cat.SampleRate;
             }
         }
         catch
@@ -1204,17 +1213,7 @@ public class SherpaModelService
 
         // VoiceGardenConfig subkey
         lines.Add($"[{tokenPath}\\VoiceGardenConfig]");
-        lines.Add("\"EngineType\"=\"Sherpa\"");
-        lines.Add($"\"SherpaOnnxModelType\"=dword:{model.ModelType:X8}");
-        lines.Add($"\"SherpaOnnxModelPath\"=\"{EscapeRegPath(model.ModelPath!)}\"");
-        if (model.TokensPath != null)
-            lines.Add($"\"SherpaOnnxTokens\"=\"{EscapeRegPath(model.TokensPath)}\"");
-        if (model.DataDir != null)
-            lines.Add($"\"SherpaOnnxDataDir\"=\"{EscapeRegPath(model.DataDir)}\"");
-        if (model.VoicesPath != null)
-            lines.Add($"\"SherpaOnnxVoices\"=\"{EscapeRegPath(model.VoicesPath)}\"");
-        if (model.LexiconPath != null)
-            lines.Add($"\"SherpaOnnxLexicon\"=\"{EscapeRegPath(model.LexiconPath)}\"");
+        lines.AddRange(SherpaTokenValues.RegLines(TokenModel(model)));
 
         // Attributes subkey
         lines.Add($"[{tokenPath}\\Attributes]");
@@ -1234,17 +1233,7 @@ public class SherpaModelService
         lines.Add($"@=\"{friendlyName}\"");
         lines.Add($"\"CLSID\"=\"{TtsEngineClsid}\"");
         lines.Add($"[{oneCorePath}\\VoiceGardenConfig]");
-        lines.Add("\"EngineType\"=\"Sherpa\"");
-        lines.Add($"\"SherpaOnnxModelType\"=dword:{model.ModelType:X8}");
-        lines.Add($"\"SherpaOnnxModelPath\"=\"{EscapeRegPath(model.ModelPath!)}\"");
-        if (model.TokensPath != null)
-            lines.Add($"\"SherpaOnnxTokens\"=\"{EscapeRegPath(model.TokensPath)}\"");
-        if (model.DataDir != null)
-            lines.Add($"\"SherpaOnnxDataDir\"=\"{EscapeRegPath(model.DataDir)}\"");
-        if (model.VoicesPath != null)
-            lines.Add($"\"SherpaOnnxVoices\"=\"{EscapeRegPath(model.VoicesPath)}\"");
-        if (model.LexiconPath != null)
-            lines.Add($"\"SherpaOnnxLexicon\"=\"{EscapeRegPath(model.LexiconPath)}\"");
+        lines.AddRange(SherpaTokenValues.RegLines(TokenModel(model)));
         lines.Add($"[{oneCorePath}\\Attributes]");
         lines.Add($"\"Name\"=\"{model.Id}\"");
         lines.Add($"\"Gender\"=\"{model.Gender}\"");
@@ -1257,7 +1246,57 @@ public class SherpaModelService
         lines.Add("");
     }
 
-    private static string EscapeRegPath(string path) => path.Replace("\\", "\\\\");
+    private static SherpaTokenValues.Model TokenModel(InstalledModel model) => new(
+        model.ModelType, model.ModelPath!, model.TokensPath, model.DataDir, model.VoicesPath, model.LexiconPath, model.SampleRate);
+
+    /// <summary>
+    /// Brings offline voices that are already installed up to date with their
+    /// model's sample rate. The SAPI adapter chooses its audio format from the
+    /// voice's SampleRate value and assumes 24 kHz without it, so voices
+    /// installed before 0.7.1 played too fast unless their model happens to be
+    /// 24 kHz. Every installed voice whose recorded rate is missing or differs
+    /// from the catalog's is promoted again, which rewrites its tokens.
+    /// Returns how many voices were rewritten.
+    /// </summary>
+    /// <remarks>
+    /// Writing HKLM needs the administrator. Without it the first rewrite is
+    /// refused, and the count of what was fixed before that is returned.
+    /// </remarks>
+    public static int RepairPromotedSampleRates()
+    {
+        var models = ScanInstalledModels().Where(m => m.ModelPath != null && m.IsPromoted).ToList();
+        EnrichWithCatalog(models);
+        var repaired = 0;
+        try
+        {
+            foreach (var model in models)
+            {
+                if (model.SampleRate is not > 0) continue;
+                // Only a voice found under its current name: one installed under
+                // a legacy name is left alone rather than duplicated.
+                if (!TryReadPromotedSampleRate($"Sherpa-{model.Id}", out var recorded)) continue;
+                if (recorded == model.SampleRate.Value) continue;
+                PromoteSherpaModel(model);
+                repaired++;
+            }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or InvalidOperationException)
+        {
+            // Not elevated, or a token could not be rewritten: keep what was fixed.
+        }
+        return repaired;
+    }
+
+    /// <summary>
+    /// The SampleRate recorded on an installed voice. False when no voice has
+    /// that token name; null when the voice records no rate.
+    /// </summary>
+    private static bool TryReadPromotedSampleRate(string tokenName, out int? rate)
+    {
+        using var config = Microsoft.Win32.Registry.LocalMachine.OpenSubKey($@"{SapiTokensRoot}\{tokenName}\VoiceGardenConfig");
+        rate = config?.GetValue(SherpaTokenValues.SampleRateName) as int?;
+        return config != null;
+    }
 
     /// <summary>
     /// Promote a single SherpaOnnx model to HKLM: a primary token carrying
@@ -1301,17 +1340,11 @@ public class SherpaModelService
             key.SetValue(SapiLanguage.AliasMarkerValue, aliasMarker, Microsoft.Win32.RegistryValueKind.String);
 
         using var config = key.CreateSubKey("VoiceGardenConfig", writable: true);
-        config.SetValue("EngineType", "Sherpa", Microsoft.Win32.RegistryValueKind.String);
-        config.SetValue("SherpaOnnxModelType", model.ModelType, Microsoft.Win32.RegistryValueKind.DWord);
-        config.SetValue("SherpaOnnxModelPath", model.ModelPath, Microsoft.Win32.RegistryValueKind.String);
-        if (model.TokensPath != null)
-            config.SetValue("SherpaOnnxTokens", model.TokensPath, Microsoft.Win32.RegistryValueKind.String);
-        if (model.DataDir != null)
-            config.SetValue("SherpaOnnxDataDir", model.DataDir, Microsoft.Win32.RegistryValueKind.String);
-        if (model.VoicesPath != null)
-            config.SetValue("SherpaOnnxVoices", model.VoicesPath, Microsoft.Win32.RegistryValueKind.String);
-        if (model.LexiconPath != null)
-            config.SetValue("SherpaOnnxLexicon", model.LexiconPath, Microsoft.Win32.RegistryValueKind.String);
+        foreach (var (name, value, kind) in SherpaTokenValues.Config(TokenModel(model)))
+            config.SetValue(name, value, kind);
+        // A rate the catalog no longer states must not linger from an earlier promote.
+        if (model.SampleRate is not > 0)
+            config.DeleteValue(SherpaTokenValues.SampleRateName, throwOnMissingValue: false);
 
         using var attrs = key.CreateSubKey("Attributes", writable: true);
         attrs.SetValue("Name", model.Id, Microsoft.Win32.RegistryValueKind.String);
