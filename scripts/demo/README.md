@@ -124,23 +124,25 @@ reads the reference recording from a variable, but check the picture too.
 
 ## Found the hard way
 
-**`VoiceGarden.UI.exe status` prints nothing at a PowerShell prompt.** The
-program is a windowed-subsystem application. Typed on its own, PowerShell
-neither attaches its output nor waits for it. In a pipeline it behaves, so the
-recording shows `VoiceGarden.UI.exe status | Out-Host`. This affects the
-README's command-line examples, which show the bare form: they print nothing
-as written. The demos work around it; the fix belongs in the program (attach
-to the parent console when run with a command).
+**`VoiceGarden.UI.exe status` used to print nothing at a PowerShell prompt.**
+The program is a windowed-subsystem application; typed on its own, PowerShell
+neither attached its output nor waited for it, so the recording showed
+`VoiceGarden.UI.exe status | Out-Host`. Fixed in the program: `voicegarden.cmd`,
+beside the executable, runs the command and waits for it, and the program
+attaches to the console it was started from. The README's examples and the
+recording now show the same thing, `voicegarden status`. The demo checks that
+`voicegarden.cmd` is there and refuses a build that predates it.
 
-**Word events arrive late for short utterances.** `word-timing` shows the
-SAPI word event, which is what highlights words in Grid 3 and other apps. For a
-built-in Windows voice the events arrive as each word is spoken. Measured here
-for a VoiceGarden Piper voice, with the same code: all seven events arrived
-together at the end of the utterance. The adapter writes audio to SAPI on the
-same thread, and SAPI holds each write until that audio has played. The
-wrapper reports a sentence's word boundaries only after its audio, so for one
-sentence they are all queued at the end. The scene is in the demo and works;
-do not publish it until that is fixed.
+**Word events used to arrive together at the end of an utterance.**
+`word-timing` shows the SAPI word event, which is what highlights words in
+Grid 3 and other apps. For a built-in Windows voice the events arrive as each
+word is spoken. Measured here for a VoiceGarden Piper voice with wrapper
+1.18.0, with the same code: all seven events arrived together at the end. The
+adapter writes audio to SAPI on the same thread, and SAPI holds each write
+until that audio has played; the wrapper reported a sentence's word boundaries
+only after its audio. Fixed in rust-tts-wrapper 1.18.2, which hands a
+sentence's words over in step with its audio. With 1.18.1 or earlier the
+scene records events arriving together; it needs 1.18.2 or later to publish.
 
 **The CLI prints UTF-8.** The demo tells PowerShell so. Without it the dash in
 `PocketTTS — …` arrives as `?`.

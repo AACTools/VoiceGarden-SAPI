@@ -45,7 +45,6 @@ param(
     [string]$LocalVoice = 'piper-en_US-glados',
     [double]$TypeDelay = 0.02,
     [double]$Pause = 0.6,
-    [switch]$BareCli,
     [string]$GoFile,
     [string]$EventLog
 )
@@ -91,19 +90,21 @@ function Find-CloneTarget {
 
 $script:VgExe = Find-VgExe -VgExe $VgExe
 $VgExe = $script:VgExe
-$env:PATH = "$(Split-Path -Parent $VgExe);$env:PATH"     # so the recording reads `VoiceGarden.UI.exe ...`
+$env:PATH = "$(Split-Path -Parent $VgExe);$env:PATH"     # so the recording can read `voicegarden ...`: the front door sits beside the exe
 # The CLI prints UTF-8; say so, or characters such as the dash in "PocketTTS - …" arrive as "?".
 try { [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false) } catch { }
 $isAdmin = Test-IsAdmin
 $typing = @{ Delay = $TypeDelay; Hold = $Pause }
 
-# VoiceGarden.UI.exe is a windowed-subsystem program: typed on its own at a
-# PowerShell prompt it prints nothing and PowerShell does not wait for it. In a
-# pipeline it behaves, so the recording shows the piped form. (-BareCli types
-# the README's bare form, for a build that attaches to the console itself.)
-$cli = if ($BareCli) { '' } else { ' | Out-Host' }
-$cliList = if ($BareCli) { '' } else { ' | Select-Object -First 8' }
-$cliTargets = if ($BareCli) { '' } else { ' | Select-Object -First 6' }
+# On camera the commands are typed as `voicegarden ...`: the command-line
+# front door beside VoiceGarden.UI.exe. It waits for the program and passes
+# its exit code back, so it needs no pipe. (VoiceGarden.UI.exe on its own is a
+# windowed-subsystem program: typed at a PowerShell prompt it prints nothing,
+# and PowerShell does not wait for it.) Lists are cut to their first lines to
+# keep the screen readable.
+$cli = ''
+$cliList = ' | Select-Object -First 8'
+$cliTargets = ' | Select-Object -First 6'
 
 $leaf = Split-Path -Leaf (Get-Location).Path
 if ($leaf -eq $env:USERNAME -or $leaf -eq $env:USERPROFILE) { $script:DemoPromptLabel = 'VoiceGarden' }   # keep personal names out of the recording
@@ -118,16 +119,16 @@ Start-DemoClock -EventLog $EventLog
 # 1 - install check + voice inventory ------------------------------------------------
 if (want 1) {
     Write-Section '1 - install check + voice inventory'
-    . Invoke-Typed ('VoiceGarden.UI.exe status' + $cli) -As { Invoke-Vg status } @typing
+    . Invoke-Typed ('voicegarden status' + $cli) -As { Invoke-Vg status } @typing
     Write-Note 'the voices installed in SAPI' -Pause $Pause
-    . Invoke-Typed ('VoiceGarden.UI.exe promoted' + $cliList) -As { Invoke-Vg promoted | Select-Object -First 8 } @typing
+    . Invoke-Typed ('voicegarden promoted' + $cliList) -As { Invoke-Vg promoted | Select-Object -First 8 } @typing
 }
 
 # 2 - a local voice, offline ---------------------------------------------------------
 if (want 2) {
     Write-Section '2 - a local voice, offline'
     Write-Note 'the offline models on this machine, and which are already in SAPI' -Pause $Pause
-    . Invoke-Typed ('VoiceGarden.UI.exe models list' + $cliList) -As { Invoke-Vg models, list | Select-Object -First 8 } @typing
+    . Invoke-Typed ('voicegarden models list' + $cliList) -As { Invoke-Vg models, list | Select-Object -First 8 } @typing
     Write-Note 'any Windows app speaks them through SAPI. Here: PowerShell and the .NET that ships with Windows' -Pause $Pause
     . Ensure-Sapi
     $installedVoices = @(Get-InstalledVoiceNames)
@@ -152,14 +153,14 @@ if (want 3) {
         Write-Note "skipped: a voice called '$CloneName' already exists and was not made by this demo (-CloneName picks another name)" -Pause $Pause
     } else {
         Write-Note "$($cloneTarget.Family) clones from the reference recording alone - no transcript needed" -Pause $Pause
-        . Invoke-Typed ('VoiceGarden.UI.exe clones targets' + $cliTargets) -As { Invoke-Vg clones, targets | Select-Object -First 6 } @typing
+        . Invoke-Typed ('voicegarden clones targets' + $cliTargets) -As { Invoke-Vg clones, targets | Select-Object -First 6 } @typing
         . Invoke-Typed '$recording = "$env:DEMO_REFERENCE_WAV"' -As { $recording = $ReferenceWav } @typing
         $installFlag = if ($isAdmin) { ' --install' } else { '' }
         if (-not $isAdmin) { Write-Note 'installing into SAPI needs an administrator PowerShell, so this take saves the voice only (record.ps1 -Elevate shows the install too)' -Pause $Pause }
         $createAs = if ($isAdmin) { { Invoke-Vg clones, create, $CloneName, $cloneTarget.Id, $recording, --install } } else { { Invoke-Vg clones, create, $CloneName, $cloneTarget.Id, $recording } }
-        . Invoke-Typed ('VoiceGarden.UI.exe clones create {0} {1} $recording{2}{3}' -f $CloneName, $cloneTarget.Id, $installFlag, $cli) -As $createAs @typing
+        . Invoke-Typed ('voicegarden clones create {0} {1} $recording{2}{3}' -f $CloneName, $cloneTarget.Id, $installFlag, $cli) -As $createAs @typing
         Mark-VgDemoClone -Name $CloneName
-        . Invoke-Typed ('VoiceGarden.UI.exe clones list' + $cli) -As { Invoke-Vg clones, list } @typing
+        . Invoke-Typed ('voicegarden clones list' + $cli) -As { Invoke-Vg clones, list } @typing
 
         $cloneVoice = '{0} (cloned, {1})' -f $CloneName, $cloneTarget.EngineLabel
         # After `clones create --install` the voice is in SAPI. Without it, it is
@@ -188,9 +189,9 @@ if (want 4) {
         Write-Note 'the key is read from the environment, so the recording only ever shows its name' -Pause $Pause
         . Invoke-Typed '$key = $env:DEMO_AZURE_KEY' -As { $key = $env:DEMO_AZURE_KEY } @typing
         . Invoke-Typed '$region = $env:DEMO_AZURE_REGION' -As { $region = $env:DEMO_AZURE_REGION } @typing
-        . Invoke-Typed ('VoiceGarden.UI.exe validate --engine azure --key $key --region $region' + $cli) -As { Invoke-Vg validate, --engine, azure, --key, $key, --region, $region } @typing
+        . Invoke-Typed ('voicegarden validate --engine azure --key $key --region $region' + $cli) -As { Invoke-Vg validate, --engine, azure, --key, $key, --region, $region } @typing
         $before = @(Get-InstalledVoiceNames)
-        . Invoke-Typed ('VoiceGarden.UI.exe promote --engine azure --voice en-GB-SoniaNeural --key $key --region $region' + $cli) -As { Invoke-Vg promote, --engine, azure, --voice, en-GB-SoniaNeural, --key, $key, --region, $region } @typing
+        . Invoke-Typed ('voicegarden promote --engine azure --voice en-GB-SoniaNeural --key $key --region $region' + $cli) -As { Invoke-Vg promote, --engine, azure, --voice, en-GB-SoniaNeural, --key, $key, --region, $region } @typing
         $azureVoice = @(Get-InstalledVoiceNames) | Where-Object { $before -notcontains $_ } | Select-Object -First 1
         if ($azureVoice) {
             . Ensure-Sapi

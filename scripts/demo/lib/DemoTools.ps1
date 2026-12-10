@@ -25,7 +25,7 @@
 #
 #   {"t":0,"kind":"start","wall":"2026-12-09T19:10:00.1234567Z"}   demo clock origin
 #   {"t":1.2,"kind":"section","text":"2 - a local voice, offline"}
-#   {"t":3.4,"kind":"command","text":"VoiceGarden.UI.exe status"}
+#   {"t":3.4,"kind":"command","text":"voicegarden status"}
 #   {"t":4.0,"kind":"output","text":"64-bit adapter: Registered"}
 #   {"t":5.0,"kind":"speech","start":5.0,"end":8.2,"text":"Hello from Voice Garden."}
 #   {"t":9.0,"kind":"click","text":"Voices"}                       (UI demo)
@@ -166,9 +166,10 @@ function Invoke-Typed {
 }
 
 function Invoke-Vg {
-    # Runs VoiceGarden.UI.exe with the given arguments, showing its output live
-    # and recording it for the transcript. The exit code is left in
-    # $script:LastVgExit (nothing is returned, so nothing stray lands on camera).
+    # Runs the command line the recording shows (`voicegarden ...`) through
+    # VoiceGarden.UI.exe itself, showing its output live and recording it for
+    # the transcript. The exit code is left in $script:LastVgExit (nothing is
+    # returned, so nothing stray lands on camera).
     #
     #   Invoke-Vg status
     #   Invoke-Vg clones, create, Mum, kyutai-en-pocket-tts-int8, $recording
@@ -200,27 +201,42 @@ function Wait-GoFile {
 }
 
 # ---- the VoiceGarden CLI -----------------------------------------------------
-# VoiceGarden.UI.exe is a windowed-subsystem program. Typed on its own at a
-# PowerShell prompt it prints nothing, and PowerShell does not wait for it. In
-# a pipeline it behaves, so every call here keeps its output in one.
+# The recording shows `voicegarden ...`: the command-line front door beside
+# VoiceGarden.UI.exe, which waits for the program and passes its exit code
+# back. Here the same command line is run through VoiceGarden.UI.exe itself,
+# in a pipeline, so that its output can be captured: on its own the program
+# prints nothing at a PowerShell prompt and PowerShell does not wait for it.
 
 function Find-VgExe {
-    # The installed app, else the repo's own build output.
+    # The installed app, else the repo's own build output. Whatever is found
+    # must have the command-line front door (voicegarden.cmd) beside it: the
+    # recording shows `voicegarden ...`, which needs it.
     param([string]$VgExe)
     if ($VgExe) {
         if (-not (Test-Path -LiteralPath $VgExe)) { throw "VoiceGarden.UI.exe not found at '$VgExe'." }
-        return (Resolve-Path -LiteralPath $VgExe).Path
+        $VgExe = (Resolve-Path -LiteralPath $VgExe).Path
+    } else {
+        # <repo>\payload\VoiceGarden.UI.exe, for a checkout that has been built: the
+        # lib sits three folders down, in <repo>\scripts\demo\lib.
+        $repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $script:DemoLibDir))
+        $candidates = @(
+            (Join-Path ${env:ProgramFiles(x86)} 'VoiceGardenSAPI\VoiceGarden.UI.exe')
+            (Join-Path $env:ProgramFiles 'VoiceGardenSAPI\VoiceGarden.UI.exe')
+            (Join-Path $repo 'payload\VoiceGarden.UI.exe')
+        )
+        $VgExe = $null
+        foreach ($c in $candidates) {
+            if (Test-Path -LiteralPath $c) { $VgExe = $c; break }
+        }
+        if (-not $VgExe) {
+            throw "VoiceGarden.UI.exe not found (looked in Program Files and at $($candidates[2])). Install VoiceGarden or pass -VgExe."
+        }
     }
-    # <repo>\payload\VoiceGarden.UI.exe, for a checkout that has been built: the
-    # lib sits three folders down, in <repo>\scripts\demo\lib.
-    $repo = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $script:DemoLibDir))
-    $candidates = @(
-        (Join-Path ${env:ProgramFiles(x86)} 'VoiceGardenSAPI\VoiceGarden.UI.exe')
-        (Join-Path $env:ProgramFiles 'VoiceGardenSAPI\VoiceGarden.UI.exe')
-        (Join-Path $repo 'payload\VoiceGarden.UI.exe')
-    )
-    foreach ($c in $candidates) { if (Test-Path -LiteralPath $c) { return $c } }
-    throw "VoiceGarden.UI.exe not found (looked in Program Files and at $($candidates[2])). Install VoiceGarden or pass -VgExe."
+    $frontDoor = Join-Path (Split-Path -Parent $VgExe) 'voicegarden.cmd'
+    if (-not (Test-Path -LiteralPath $frontDoor)) {
+        throw "No voicegarden.cmd beside '$VgExe', so this build predates the command line the demo shows. Install a current build, or pass -VgExe."
+    }
+    return $VgExe
 }
 
 function Get-VgOutput {
