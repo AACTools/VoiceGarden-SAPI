@@ -1,5 +1,29 @@
 # Release Notes
 
+## What's New in v0.7.1
+
+Three fixes: offline voices play at their right speed, word events arrive word by word, and the command line shows its output. rust-tts-wrapper 1.18.2.
+
+### Voices Play at the Right Speed
+- **Offline voices are no longer played too fast** — each installed voice now records its model's sample rate, and the adapter asks SAPI for audio at that rate. Before, every offline voice was treated as 24 kHz: a 22.05 kHz Piper voice played about 9% too fast (and higher in pitch), a 16 kHz one 50% too fast
+- **Voices installed before this are updated the next time the Voices tab opens.** It uses the administrator permission the app already asks for at launch; the status line says how many voices were updated
+- The Piper rates come from the speech runtime's model catalogue, corrected in rust-tts-wrapper 1.18.1: 22.05 kHz for medium and high voices, 16 kHz for x_low and low
+
+### Word Events, Word by Word
+- **In SAPI apps, each word's event now arrives as the word is spoken**, so apps that highlight each word as it is spoken can follow the speech. Before, every word event of a sentence arrived together at the end
+- A sentence's words are handed over in step with its audio (rust-tts-wrapper 1.18.2). Their estimated times are fitted to the audio that was generated, so they no longer drift against a voice that speaks faster or slower than average
+- These voices give no exact word timings: positions are estimates, in the right order and spread across the audio, but not sample-accurate like a cloud voice's
+
+### Command Line
+- **`voicegarden`, installed beside the app, runs a command, waits for it and returns its exit code** — from PowerShell, Windows Terminal or cmd: `.\voicegarden status`, `.\voicegarden voices`, `.\voicegarden models list`
+- `VoiceGarden.UI.exe status` typed at a PowerShell prompt used to print nothing; it now attaches to the console it was started from and shows its output. It is a windowed program, so PowerShell still returns to the prompt before the command has finished: use `voicegarden` when the exit code matters
+
+### Speech Runtime
+- **rust-tts-wrapper 1.18.0 → 1.18.2** — corrected Piper sample rates in its model catalogue (1.18.1), and word events in step with the audio (1.18.2)
+- Estimated word events for cloud engines that deliver MP3 (OpenAI, ElevenLabs, Deepgram and others) came at about half their start time; corrected. Engines that deliver raw PCM (Azure, Cartesia, Qwen) were not affected
+
+---
+
 ## What's New in v0.7.0
 
 Voice cloning from a short recording, two more cloud engines, a per-voice Uninstall button, one administrator prompt at launch, a new VoiceGarden icon, and rust-tts-wrapper 1.18.0.
