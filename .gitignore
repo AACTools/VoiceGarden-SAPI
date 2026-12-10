@@ -411,3 +411,6 @@ out-full/
 out-rust-tts/
 payload/
 installer-output.zip
+
+# Demo recording tools fetched on request (scripts/demo/README.md)
+scripts/demo/.tools/
