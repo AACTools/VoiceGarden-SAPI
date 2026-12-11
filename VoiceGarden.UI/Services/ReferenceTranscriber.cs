@@ -31,7 +31,16 @@ public static class ReferenceTranscriber
             var phrases = new List<string>();
             for (var i = 0; i < 64; i++)
             {
-                var result = recognizer.Recognize();
+                RecognitionResult? result;
+                try
+                {
+                    result = recognizer.Recognize();
+                }
+                catch (InvalidOperationException) when (phrases.Count > 0 && recognizer.AudioState == AudioState.Stopped)
+                {
+                    // SAPI can detach the WAV after delivering its final phrase.
+                    break;
+                }
                 if (result == null) break;
                 if (!string.IsNullOrWhiteSpace(result.Text)) phrases.Add(result.Text.Trim());
             }
