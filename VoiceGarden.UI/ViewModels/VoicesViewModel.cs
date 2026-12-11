@@ -558,6 +558,9 @@ public partial class VoicesViewModel : ObservableObject
                         {
                             ["modelPath"] = Path.Combine(installDir, "omnivoice-base-Q8_0.gguf"),
                             ["codecPath"] = Path.Combine(installDir, "omnivoice-tokenizer-F32.gguf"),
+                            // Match the installed voice's 16 steps; the wrapper
+                            // default is 32, which doubles preview generation time.
+                            ["numSteps"] = "16",
                         };
                     if (_previewEngine != engine.EngineId || _localPreview == null)
                     {
