@@ -46,6 +46,7 @@ public static class VoicePromotionService
         {
             if (!name.StartsWith("Cloud-", StringComparison.OrdinalIgnoreCase) &&
                 !name.StartsWith("Sherpa-", StringComparison.OrdinalIgnoreCase) &&
+                !name.StartsWith("Clone-", StringComparison.OrdinalIgnoreCase) &&
                 !name.StartsWith("Local-", StringComparison.OrdinalIgnoreCase))
                 continue;
 

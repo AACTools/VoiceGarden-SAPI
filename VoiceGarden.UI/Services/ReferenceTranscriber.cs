@@ -17,8 +17,11 @@ public static class ReferenceTranscriber
     /// installed for that language or the audio could not be read — the
     /// caller then asks for the transcript manually.
     /// </summary>
-    public static string? Transcribe(string wavPath, string bcp47)
+    public static string? Transcribe(string wavPath, string bcp47) => Transcribe(wavPath, bcp47, out _);
+
+    public static string? Transcribe(string wavPath, string bcp47, out string? detail)
     {
+        detail = null;
         if (!File.Exists(wavPath)) return null;
         try
         {
@@ -46,16 +49,10 @@ public static class ReferenceTranscriber
             }
             return phrases.Count == 0 ? null : string.Join(" ", phrases);
         }
-        catch (ArgumentException)
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException
+                                   or System.Runtime.InteropServices.COMException)
         {
-            return null; // no recognizer installed for the culture
-        }
-        catch (InvalidOperationException)
-        {
-            return null; // recognizer cannot start / unreadable audio
-        }
-        catch (System.Runtime.InteropServices.COMException)
-        {
+            detail = ex.Message;
             return null;
         }
     }

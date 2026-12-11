@@ -14,7 +14,7 @@ public static partial class VoiceCloneService
     /// GGUFs are installed, plus every installed sherpa zero-shot model
     /// (pocket-tts / zipvoice).
     /// </summary>
-    public static async Task<List<CloneTarget>> AvailableTargetsAsync()
+    public static async Task<List<CloneTarget>> AvailableTargetsAsync(bool includeSetup = false)
     {
         var targets = new List<CloneTarget>();
 
@@ -22,10 +22,18 @@ public static partial class VoiceCloneService
         // enable them (the same gate the Engines tab and the CLI use).
 #if VOICEGARDEN_EXPERIMENTAL_LOCAL_ENGINES
         var qwen = LocalEngineService.Find(Qwen3Engine);
-        if (qwen != null && LocalEngineService.IsInstalled(qwen))
+        if (qwen != null)
         {
-            targets.Add(new CloneTarget(Qwen3Engine, "", "Qwen3-TTS local (clones accent and prosody)", RequiresTranscript: true));
+            var target = new CloneTarget(Qwen3Engine, "", "Qwen3-TTS local", RequiresTranscript: true);
+            if (LocalEngineService.IsInstalled(qwen)) targets.Add(target);
+            else if (includeSetup) targets.Add(target with {
+                SetupHint = Localization.Loc.GetString("CloneNeedsDownload", qwen.ApproxSizeText),
+                Download = progress => LocalEngineService.DownloadAsync(qwen, progress)
+            });
         }
+#else
+        if (includeSetup) targets.Add(new CloneTarget(Qwen3Engine, "", "Qwen3-TTS local", true)
+            { SetupHint = Localization.Loc.GetString("CloneExperimentalOnly") });
 #endif
 
         try
@@ -34,19 +42,31 @@ public static partial class VoiceCloneService
             var zeroShot = catalog
                 .Where(c => SherpaZeroShotFamilies.Contains(c.ModelType, StringComparer.OrdinalIgnoreCase))
                 .ToDictionary(c => c.Id, StringComparer.OrdinalIgnoreCase);
-            foreach (var installed in await Task.Run(SherpaModelService.ScanInstalledModels))
+            var installedIds = (await Task.Run(SherpaModelService.ScanInstalledModels))
+                .Where(m => m.ModelPath != null).Select(m => m.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var cat in zeroShot.Values)
             {
-                if (installed.ModelPath == null || !zeroShot.TryGetValue(installed.Id, out var cat)) continue;
                 var family = cat.ModelType.Equals("zipvoice", StringComparison.OrdinalIgnoreCase) ? "ZipVoice" : "PocketTTS";
-                targets.Add(new CloneTarget(SherpaEngine, installed.Id, $"{family} — {installed.Id}",
-                    RequiresTranscript: RequiresTranscript(SherpaEngine, installed.Id)));
+                var target = new CloneTarget(SherpaEngine, cat.Id, $"{family} — {cat.Id}", RequiresTranscript(SherpaEngine, cat.Id));
+                if (installedIds.Contains(cat.Id)) targets.Add(target);
+                else if (includeSetup && cat.CanDownloadForClone) targets.Add(target with {
+                    SetupHint = Localization.Loc.GetString("CloneNeedsDownload", cat.FileSizeMb > 0 ? $"{cat.FileSizeMb:F0} MB" : "? MB"),
+                    Download = progress => SherpaModelService.DownloadModelAsync(cat, progress, forClone: true)
+                });
+                else if (includeSetup) targets.Add(target with { SetupHint = Localization.Loc.GetString("CloneUnavailable") });
             }
         }
         catch
         {
             // Catalog unavailable — the qwen3 target (if any) still stands.
         }
-        return targets;
+        if (includeSetup)
+        {
+            foreach (var (id, name) in new[] { ("omnivoice-local", "OmniVoice local"), ("qwen", "Qwen cloud"),
+                         ("elevenlabs", "ElevenLabs"), ("google", "Google Instant Custom Voice"), ("azure", "Azure Personal Voice") })
+                targets.Add(new CloneTarget(id, "", name, false) { SetupHint = Localization.Loc.GetString("CloneUnavailable") });
+        }
+        return targets.OrderByDescending(t => t.IsReady).ThenByDescending(t => t.Download != null).ToList();
     }
 
     /// <summary>

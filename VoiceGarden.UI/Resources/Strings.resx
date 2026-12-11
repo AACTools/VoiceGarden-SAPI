@@ -633,7 +633,7 @@
   </data>
   <!-- ===== Voice cloning ===== -->
   <data name="CloneVoiceButton" xml:space="preserve">
-    <value>Clone a voice…</value>
+    <value>Create or manage clones</value>
   </data>
   <data name="CloneWindowTitle" xml:space="preserve">
     <value>Clone a voice</value>
@@ -702,7 +702,7 @@
     <value>Saved {0}.</value>
   </data>
   <data name="CloneSavedTitle" xml:space="preserve">
-    <value>Saved cloned voices</value>
+    <value>My clones</value>
   </data>
   <data name="CloneNoClones" xml:space="preserve">
     <value>No cloned voices yet.</value>
@@ -734,4 +734,14 @@
   <data name="CloneSaveFailed" xml:space="preserve">
     <value>The cloned voice could not be saved.</value>
   </data>
+  <data name="CloneNeedsDownload" xml:space="preserve"><value>Download required ({0}).</value></data>
+  <data name="CloneDownload" xml:space="preserve"><value>Download and use</value></data>
+  <data name="CloneEngineBadge" xml:space="preserve"><value>Cloned · {0}</value></data>
+  <data name="CloneReady" xml:space="preserve"><value>Ready</value></data>
+  <data name="CloneUnavailable" xml:space="preserve"><value>Cloning with this engine is unavailable in this Windows build.</value></data>
+  <data name="CloneExperimentalOnly" xml:space="preserve"><value>Requires an experimental local-engine build.</value></data>
+  <data name="CloneChooseWav" xml:space="preserve"><value>Choose a WAV recording before transcribing.</value></data>
+  <data name="CloneDeleteWarning" xml:space="preserve"><value>Delete this clone and its saved recording? This also uninstalls the voice from Windows.</value></data>
+  <data name="CloneDeleteRecording" xml:space="preserve"><value>Delete clone and recording</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
 </root>

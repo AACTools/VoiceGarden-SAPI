@@ -48,6 +48,11 @@ public class SherpaModelService
             && !Url.Contains("fp16", StringComparison.OrdinalIgnoreCase)
             && (Readiness is "ready" or "needs_bundle"
                 || Readiness == "needs_assets:vocoder" && ModelType.Equals("zipvoice", StringComparison.OrdinalIgnoreCase));
+        // The clone flow supplies the reference WAV and transcript; the downloader
+        // already provisions the shared ZipVoice vocoder before the model.
+        public bool CanDownloadForClone => CanDownload || (Readiness == "needs_assets:vocoder-reference"
+            && ModelType.Equals("zipvoice", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrEmpty(Url) && !Url.Contains("fp16", StringComparison.OrdinalIgnoreCase));
         [JsonPropertyName("deprecated")] public bool? Deprecated { get; set; }
         [JsonPropertyName("quality")] public string? Quality { get; set; }
         [JsonPropertyName("quantization")] public string? Quantization { get; set; }
@@ -730,9 +735,10 @@ public class SherpaModelService
     ///   2. HuggingFace directory URL (no file extension) — download individual files
     ///      (model.onnx, tokens.txt) from that directory. Used by MMS models.
     /// </summary>
-    public static async Task DownloadModelAsync(CatalogModel model, IProgress<(int percent, string status)>? progress = null)
+    public static async Task DownloadModelAsync(CatalogModel model, IProgress<(int percent, string status)>? progress = null,
+        bool forClone = false)
     {
-        if (!model.CanDownload)
+        if (!(forClone ? model.CanDownloadForClone : model.CanDownload))
             throw new InvalidOperationException($"Model {model.Id} is unavailable for this Sherpa-ONNX runtime.");
 
         if (model.Readiness == "needs_bundle")
