@@ -60,4 +60,11 @@ public partial class MainWindow : Window
         }
         catch { /* never block launch on screen math */ }
     }
+
+    protected override async void OnClosed(EventArgs e)
+    {
+        var vm = DataContext as ViewModels.MainViewModel;
+        base.OnClosed(e);
+        if (vm != null) await vm.Voices.ClosePreviewAsync();
+    }
 }

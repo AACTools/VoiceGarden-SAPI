@@ -19,6 +19,7 @@ public partial class CloneRow : ObservableObject
     [ObservableProperty] private bool isInstalled;
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private string status = "";
+    [ObservableProperty] private bool confirmingDelete;
 }
 
 /// <summary>
@@ -40,6 +41,8 @@ public partial class VoiceCloningViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TranscriptRequired))]
     [NotifyPropertyChangedFor(nameof(HasTargets))]
+    [NotifyPropertyChangedFor(nameof(CanSave))]
+    [NotifyPropertyChangedFor(nameof(CanDownload))]
     private VoiceCloneService.CloneTarget? selectedTarget;
 
     [ObservableProperty] private string voiceName = "";
@@ -48,12 +51,17 @@ public partial class VoiceCloningViewModel : ObservableObject
     [ObservableProperty] private string language = "en";
     [ObservableProperty] private string statusText = "";
     [ObservableProperty] private string? errorText;
-    [ObservableProperty] private bool isBusy;
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(CanSave))] private bool isBusy;
+    [ObservableProperty] private string transcriptionStatus = "";
+    [ObservableProperty] private string downloadStatus = "";
     [ObservableProperty] private bool isTranscribing;
     [ObservableProperty] private bool noTargets;
 
     public bool HasTargets => Targets.Count > 0;
     public bool TranscriptRequired => SelectedTarget?.RequiresTranscript ?? true;
+    public bool CanSave => SelectedTarget?.IsReady == true && !IsBusy && !IsTranscribing;
+    public bool CanDownload => SelectedTarget?.Download != null;
+    partial void OnIsTranscribingChanged(bool value) => OnPropertyChanged(nameof(CanSave));
 
     /// <summary>The view picks the file (StorageProvider needs a TopLevel).</summary>
     public event Action? RequestBrowse;
@@ -65,7 +73,7 @@ public partial class VoiceCloningViewModel : ObservableObject
     {
         try
         {
-            var targets = await VoiceCloneService.AvailableTargetsAsync();
+            var targets = await VoiceCloneService.AvailableTargetsAsync(includeSetup: true);
             Targets.Clear();
             foreach (var t in targets) Targets.Add(t);
             SelectedTarget = Targets.FirstOrDefault();
@@ -82,6 +90,7 @@ public partial class VoiceCloningViewModel : ObservableObject
     public void SetReferencePath(string path)
     {
         ReferencePath = path;
+        TranscriptionStatus = "";
         ClearError();
     }
 
@@ -96,27 +105,60 @@ public partial class VoiceCloningViewModel : ObservableObject
     private void Browse() => RequestBrowse?.Invoke();
 
     [RelayCommand]
+    private async Task DownloadTargetAsync()
+    {
+        var target = SelectedTarget;
+        if (target?.Download == null || IsBusy) return;
+        IsBusy = true;
+        ClearError();
+        try
+        {
+            await target.Download(new Progress<(int, string)>(p => DownloadStatus = p.Item2));
+            var ready = (await VoiceCloneService.AvailableTargetsAsync())
+                .First(t => t.Engine == target.Engine && t.ModelId == target.ModelId);
+            Targets[Targets.IndexOf(target)] = ready;
+            SelectedTarget = ready;
+            DownloadStatus = Loc.GetString("DownloadedStatus");
+        }
+        catch (Exception ex) { DownloadStatus = $"{Loc.GetString("DownloadFailedTitle", target.DisplayName)} {ex.Message}"; }
+        finally { IsBusy = false; }
+    }
+
+    [RelayCommand]
     private async Task TranscribeAsync()
     {
-        if (string.IsNullOrWhiteSpace(ReferencePath) || !File.Exists(ReferencePath) || IsTranscribing) return;
+        if (IsTranscribing) return;
+        if (!File.Exists(ReferencePath))
+        {
+            TranscriptionStatus = Loc.GetString("CloneChooseWav");
+            return;
+        }
         IsTranscribing = true;
-        StatusText = Loc.GetString("CloneTranscribing");
+        TranscriptionStatus = Loc.GetString("CloneTranscribing");
         try
         {
             var path = ReferencePath;
             var lang = language;
-            var text = await Task.Run(() => ReferenceTranscriber.Transcribe(path, lang));
+            var original = Transcript;
+            string? detail = null;
+            var text = await Task.Run(() => ReferenceTranscriber.Transcribe(path, lang, out detail));
+            if (ReferencePath != path || Language != lang || Transcript != original)
+            {
+                TranscriptionStatus = "";
+                return;
+            }
             if (!string.IsNullOrWhiteSpace(text))
             {
                 Transcript = text;
-                StatusText = Loc.GetString("CloneTranscribed");
+                TranscriptionStatus = Loc.GetString("CloneTranscribed");
                 ClearError();
             }
             else
             {
-                StatusText = Loc.GetString("CloneTranscribeFailed");
+                TranscriptionStatus = $"{Loc.GetString("CloneTranscribeFailed")} {detail}".TrimEnd();
             }
         }
+        catch (Exception ex) { TranscriptionStatus = $"{Loc.GetString("CloneTranscribeFailed")} {ex.Message}"; }
         finally
         {
             IsTranscribing = false;
@@ -146,12 +188,7 @@ public partial class VoiceCloningViewModel : ObservableObject
 
     private async Task SaveCoreAsync(bool install)
     {
-        if (IsBusy) return;
-        if (SelectedTarget is null)
-        {
-            ShowError(Loc.GetString("CloneNoTargets"));
-            return;
-        }
+        if (!CanSave) return;
         if (!ValidateForm(out var target)) return;
 
         IsBusy = true;
@@ -171,6 +208,7 @@ public partial class VoiceCloningViewModel : ObservableObject
             VoiceName = "";
             ReferencePath = "";
             Transcript = "";
+            TranscriptionStatus = "";
             ClonesChanged?.Invoke();
         }
         catch (InvalidDataException ex)
@@ -274,9 +312,16 @@ public partial class VoiceCloningViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private void RequestDelete(CloneRow row) => row.ConfirmingDelete = true;
+
+    [RelayCommand]
+    private void CancelDelete(CloneRow row) => row.ConfirmingDelete = false;
+
+    [RelayCommand]
     private async Task RemoveAsync(CloneRow? row)
     {
-        if (row is null || row.IsBusy) return;
+        if (row is null || row.IsBusy || !row.ConfirmingDelete) return;
+        row.ConfirmingDelete = false;
         row.IsBusy = true;
         try
         {

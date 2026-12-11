@@ -21,6 +21,7 @@ public enum AggregatedVoiceKind
     EdgeFree,
     /// <summary>Voice of a local GGUF engine (Qwen3-TTS / OmniVoice).</summary>
     LocalGguf,
+    Clone,
 }
 
 /// <summary>One voice row in the aggregated Voices tab.</summary>
@@ -47,7 +48,8 @@ public partial class VoiceEntry : ObservableObject
 
     public bool IsSherpa => Kind == AggregatedVoiceKind.SherpaModel;
     public bool IsLocalGguf => Kind == AggregatedVoiceKind.LocalGguf;
-    public bool IsCloud => !IsSherpa && !IsLocalGguf;
+    public bool IsCloud => Kind is AggregatedVoiceKind.Cloud or AggregatedVoiceKind.EdgeFree;
+    public string SapiName { get; init; } = "";
 
     [ObservableProperty] private bool isSelected;
     [ObservableProperty] private bool isInstalled;
@@ -59,7 +61,7 @@ public partial class VoiceEntry : ObservableObject
     /// <summary>Show the internal ID on the row — only set for duplicate display names.</summary>
     [ObservableProperty] private bool showId;
 
-    public string TokenName => IsSherpa
+    public string TokenName => Kind == AggregatedVoiceKind.Clone ? Id : IsSherpa
         ? $"Sherpa-{Id}"
         : IsLocalGguf
             ? $"Local-{EngineId}-{Id}"
@@ -227,13 +229,6 @@ public partial class VoicesViewModel : ObservableObject
         if (IsLoading) return;
         ClearError();
         var selected = _owner.Engines.SelectedEngines();
-        if (selected.Count == 0)
-        {
-            StatusText = Loc.GetString("VoicesNoEnginesSelected");
-            ShowError(Loc.GetString("VoicesEmptyNoEngines"));
-            return;
-        }
-
         IsLoading = true;
         AllVoices.Clear();
         FilteredVoices.Clear();
@@ -273,6 +268,8 @@ public partial class VoicesViewModel : ObservableObject
             }
 
             await RefreshInstalledStatus();
+            if (selected.Count == 0 && AllVoices.Count == 0)
+                ShowError(Loc.GetString("VoicesEmptyNoEngines"));
 
             // Voices installed before 0.7.1 record no sample rate, and the
             // adapter then plays them at 24 kHz whatever their model is. Bring
@@ -475,6 +472,9 @@ public partial class VoicesViewModel : ObservableObject
     private async Task RefreshInstalled()
     {
         await RefreshInstalledStatus();
+        RebuildFilterOptions();
+        MarkDuplicateNames();
+        ApplyFilter();
         UpdateCounts();
         StatusText = Loc.GetString("RescannedVoices", InstalledCount);
     }
@@ -486,6 +486,23 @@ public partial class VoicesViewModel : ObservableObject
             .Select(p => p.TokenName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
+        foreach (var old in AllVoices.Where(v => v.Kind == AggregatedVoiceKind.Clone && !promotedTokens.Contains(v.Id)).ToList())
+            AllVoices.Remove(old);
+        var existing = AllVoices.Where(v => v.Kind == AggregatedVoiceKind.Clone)
+            .Select(v => v.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var cloneTokens = promoted.Where(p => p.TokenName.StartsWith("Clone-", StringComparison.OrdinalIgnoreCase) && !existing.Contains(p.TokenName)).ToList();
+        var saved = cloneTokens.Count == 0 ? new List<SavedClone>() : await Task.Run(() => VoiceCloneService.Load());
+        foreach (var token in cloneTokens)
+        {
+            var clone = saved.FirstOrDefault(c => string.Equals(VoiceCloneService.TokenNameFor(c), token.TokenName, StringComparison.OrdinalIgnoreCase));
+            var model = clone == null ? token.Engine : VoiceCloneService.IsQwen3(clone) ? "Qwen3-TTS" :
+                clone.ModelId.Contains("zipvoice", StringComparison.OrdinalIgnoreCase) ? "ZipVoice" : "PocketTTS";
+            AllVoices.Add(new VoiceEntry {
+                Kind = AggregatedVoiceKind.Clone, Id = token.TokenName, Name = clone?.Name ?? token.DisplayName,
+                SapiName = token.DisplayName, EngineId = token.Engine, Language = clone?.Language ?? "",
+                EngineName = Loc.GetString("CloneEngineBadge", model),
+            });
+        }
         foreach (var v in AllVoices)
             v.IsInstalled = promotedTokens.Contains(v.TokenName);
     }
@@ -518,7 +535,17 @@ public partial class VoicesViewModel : ObservableObject
         StatusText = Loc.GetString("PreviewingVoice", voice.Name);
         try
         {
-            if (voice.IsLocalGguf)
+            if (!voice.IsLocalGguf) ReleaseLocalPreview();
+            if (voice.Kind == AggregatedVoiceKind.Clone)
+            {
+                await Task.Run(() =>
+                {
+                    using var synth = new System.Speech.Synthesis.SpeechSynthesizer();
+                    synth.SelectVoice(voice.SapiName);
+                    synth.Speak(Loc.GetString("ClonePreviewText"));
+                });
+            }
+            else if (voice.IsLocalGguf)
             {
                 var engine = voice.LocalEngine!;
                 var voiceId = voice.Id;
@@ -532,9 +559,14 @@ public partial class VoicesViewModel : ObservableObject
                             ["modelPath"] = Path.Combine(installDir, "omnivoice-base-Q8_0.gguf"),
                             ["codecPath"] = Path.Combine(installDir, "omnivoice-tokenizer-F32.gguf"),
                         };
-                    using var client = new RustTtsWrapper.TtsClient(engine.EngineId, creds);
-                    client.SetVoice(voiceId); // qwen3: timbre/language id; omnivoice: language
-                    return client.SynthToBytes("Hello, this is a local voice preview.");
+                    if (_previewEngine != engine.EngineId || _localPreview == null)
+                    {
+                        ReleaseLocalPreview();
+                        _localPreview = new RustTtsWrapper.TtsClient(engine.EngineId, creds);
+                        _previewEngine = engine.EngineId;
+                    }
+                    _localPreview.SetVoice(voiceId);
+                    return _localPreview.SynthToBytes("Hello, this is a local voice preview.");
                 });
 
                 if (audio.Length > 0)
@@ -682,6 +714,23 @@ public partial class VoicesViewModel : ObservableObject
         {
             voice.IsDownloading = false;
         }
+    }
+
+    private RustTtsWrapper.TtsClient? _localPreview;
+    private string? _previewEngine;
+
+    private void ReleaseLocalPreview()
+    {
+        _localPreview?.Dispose();
+        _localPreview = null;
+        _previewEngine = null;
+    }
+
+    public async Task ClosePreviewAsync()
+    {
+        // The command serializes previews. Don't free a context during inference.
+        if (PreviewCommand.ExecutionTask is { } running) await running;
+        ReleaseLocalPreview();
     }
 
     /// <summary>
@@ -859,6 +908,8 @@ public partial class VoicesViewModel : ObservableObject
             if (rc == 0)
             {
                 voice.IsInstalled = false;
+                if (voice.Kind == AggregatedVoiceKind.Clone) AllVoices.Remove(voice);
+                ApplyFilter();
                 StatusText = Loc.GetString("RemovedVoices", 1);
                 ClearError();
             }

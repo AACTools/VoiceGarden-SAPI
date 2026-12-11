@@ -69,7 +69,12 @@ public static partial class VoiceCloneService
         || modelId.Contains("zipvoice", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A cloning-capable engine/model the user can pick.</summary>
-    public sealed record CloneTarget(string Engine, string ModelId, string DisplayName, bool RequiresTranscript);
+    public sealed record CloneTarget(string Engine, string ModelId, string DisplayName, bool RequiresTranscript)
+    {
+        public string SetupHint { get; init; } = "";
+        public Func<IProgress<(int, string)>, Task>? Download { get; init; }
+        public bool IsReady => SetupHint.Length == 0;
+    }
 
     // AvailableTargetsAsync / ResolveEngineModelPath / Unpromote live in
     // VoiceCloneService.Catalog.cs (they touch the sherpa catalog and the

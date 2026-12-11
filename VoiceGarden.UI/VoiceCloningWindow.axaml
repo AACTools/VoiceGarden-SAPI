@@ -38,7 +38,8 @@
                     </Grid>
                 </Border>
 
-                <!-- ===== Create a clone ===== -->
+                <TabControl>
+                <TabItem Header="{lang:Localize CloneNewTitle}">
                 <StackPanel Margin="32,24,32,8" Spacing="14">
 
                     <TextBlock Text="{lang:Localize CloneNewTitle}"
@@ -64,15 +65,22 @@
                     <!-- Voice model -->
                     <StackPanel Spacing="4">
                         <TextBlock Text="{lang:Localize CloneEngineLabel}" Classes="SectionLabel"/>
-                        <ComboBox ItemsSource="{Binding Targets}" SelectedItem="{Binding SelectedTarget}"
+                        <ComboBox ItemsSource="{Binding Targets}" SelectedItem="{Binding SelectedTarget}" IsEnabled="{Binding !IsBusy}"
                                   HorizontalAlignment="Stretch"
                                   AutomationProperties.Name="{lang:Localize CloneEngineLabel}">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding DisplayName}"/>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding DisplayName}"/>
+                                        <TextBlock Text="{Binding SetupHint}" Classes="Hint" IsVisible="{Binding !IsReady}" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{lang:Localize CloneReady}" Classes="Hint" IsVisible="{Binding IsReady}"/>
+                                    </StackPanel>
                                 </DataTemplate>
                             </ComboBox.ItemTemplate>
                         </ComboBox>
+                        <Button Content="{lang:Localize CloneDownload}" Command="{Binding DownloadTargetCommand}"
+                                IsVisible="{Binding CanDownload}" IsEnabled="{Binding !IsBusy}"/>
+                        <TextBlock Text="{Binding DownloadStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                         <TextBlock Text="{lang:Localize ClonePerformanceHint}"
                                    TextWrapping="Wrap" FontSize="12"
                                    Foreground="{StaticResource VGMutedBrush}"/>
@@ -110,7 +118,8 @@
                         </Grid>
                         <TextBox Text="{Binding Transcript}" AcceptsReturn="True" TextWrapping="Wrap"
                                  MinHeight="72" MaxHeight="140" VerticalContentAlignment="Top"
-                                 AutomationProperties.Name="{lang:Localize CloneTranscriptLabel}"/>
+                                  AutomationProperties.Name="{lang:Localize CloneTranscriptLabel}"/>
+                        <TextBlock Text="{Binding TranscriptionStatus}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
 
                     <!-- Language -->
@@ -134,10 +143,10 @@
                         <ProgressBar Grid.Column="0" IsIndeterminate="True" IsVisible="{Binding IsBusy}"
                                      Width="80" Height="16" VerticalAlignment="Center" Margin="0,0,12,0"/>
                         <Button Grid.Column="1" Content="{lang:Localize CloneSave}" Classes="Secondary"
-                                Command="{Binding SaveCommand}" Padding="18,8"
+                                 Command="{Binding SaveCommand}" IsEnabled="{Binding CanSave}" Padding="18,8"
                                 AutomationProperties.Name="{lang:Localize CloneSave}"/>
                         <Button Grid.Column="2" Content="{lang:Localize CloneSaveAndInstall}" Classes="Primary"
-                                Command="{Binding SaveAndInstallCommand}" Padding="18,8" Margin="8,0,0,0"
+                                 Command="{Binding SaveAndInstallCommand}" IsEnabled="{Binding CanSave}" Padding="18,8" Margin="8,0,0,0"
                                 HorizontalAlignment="Left"
                                 AutomationProperties.Name="{lang:Localize CloneSaveAndInstall}"/>
                         <TextBlock Grid.Column="3" Text="{Binding StatusText}" Classes="Hint"
@@ -147,6 +156,8 @@
                 </StackPanel>
 
                 <!-- ===== Saved clones ===== -->
+                </TabItem>
+                <TabItem Header="{lang:Localize CloneSavedTitle}">
                 <StackPanel Margin="32,16,32,16" Spacing="10">
                     <TextBlock Text="{lang:Localize CloneSavedTitle}"
                                FontSize="17" FontWeight="SemiBold"
@@ -160,7 +171,7 @@
                             <DataTemplate x:DataType="vm:CloneRow">
                                 <Border BorderBrush="{StaticResource VGBorderBrush}" BorderThickness="1"
                                         CornerRadius="8" Padding="14,10" Margin="0,0,0,6">
-                                    <Grid ColumnDefinitions="*, Auto">
+                                    <Grid ColumnDefinitions="*, Auto" RowDefinitions="Auto,Auto">
                                         <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                                             <StackPanel Orientation="Horizontal" Spacing="8">
                                                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="14"/>
@@ -191,18 +202,27 @@
                                                     IsEnabled="{Binding !IsBusy}"
                                                     AutomationProperties.Name="{Binding Name, StringFormat='Uninstall {0} from SAPI'}"/>
                                             <Button Classes="Compact Secondary" Content="{lang:Localize CloneRemove}"
-                                                    Command="{Binding $parent[ItemsControl].((vm:VoiceCloningViewModel)DataContext).RemoveCommand}"
+                                                     Command="{Binding $parent[ItemsControl].((vm:VoiceCloningViewModel)DataContext).RequestDeleteCommand}"
                                                     CommandParameter="{Binding}" IsEnabled="{Binding !IsBusy}"
                                                     AutomationProperties.Name="{Binding Name, StringFormat='Remove {0}'}"/>
-                                        </StackPanel>
+                                         </StackPanel>
+                                         <StackPanel Grid.Row="1" Grid.ColumnSpan="2" IsVisible="{Binding ConfirmingDelete}" Spacing="6">
+                                             <TextBlock Text="{Binding Name}" FontWeight="Bold"/>
+                                             <TextBlock Text="{lang:Localize CloneDeleteWarning}" TextWrapping="Wrap"/>
+                                             <StackPanel Orientation="Horizontal" Spacing="6">
+                                                 <Button Content="{lang:Localize Cancel}" Command="{Binding $parent[ItemsControl].((vm:VoiceCloningViewModel)DataContext).CancelDeleteCommand}" CommandParameter="{Binding}"/>
+                                                 <Button Content="{lang:Localize CloneDeleteRecording}" Command="{Binding $parent[ItemsControl].((vm:VoiceCloningViewModel)DataContext).RemoveCommand}" CommandParameter="{Binding}"/>
+                                             </StackPanel>
+                                         </StackPanel>
                                     </Grid>
                                 </Border>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                </StackPanel>
-
-            </StackPanel>
+                 </StackPanel>
+                 </TabItem>
+                 </TabControl>
+             </StackPanel>
         </ScrollViewer>
 
         <!-- Footer -->
