@@ -11,15 +11,20 @@ namespace VoiceGarden.UI.Services;
 /// to pass it. So the app keeps the token as the engine's optional
 /// credential and lends it to the runtime for the one call that needs it.
 ///
-/// The variable is the process's, for as long as the loan is out. The app
-/// starts a child process only on the user's say-so (the elevated reg.exe
-/// of an install), and such a child would inherit it for as long as it runs;
-/// the loan does not outlive the download that asked for it.
+/// The variable is the process's, for as long as the loan is out, so any
+/// child process the app starts meanwhile inherits it. The app starts
+/// children only on the user's say-so (the elevated reg.exe of an install,
+/// regsvr32 for the adapter, explorer for a folder, its own elevated
+/// relaunch), none of which reads it; the loan does not outlive the
+/// download that asked for it.
 /// </summary>
 public static class HuggingFaceToken
 {
     /// <summary>The name the runtime documents. Its second name, HUGGING_FACE_HUB_TOKEN, is left as the user set it.</summary>
     public const string EnvironmentVariable = "HF_TOKEN";
+
+    /// <summary>Both names the runtime reads, in its order of preference.</summary>
+    public static readonly IReadOnlyList<string> EnvironmentVariables = new[] { EnvironmentVariable, "HUGGING_FACE_HUB_TOKEN" };
 
     private const string WhoAmIUrl = "https://huggingface.co/api/whoami-v2";
 
@@ -39,7 +44,15 @@ public static class HuggingFaceToken
             throw new ArgumentException("A token is required to lend one.", nameof(token));
         if (Interlocked.CompareExchange(ref _loanOutstanding, 1, 0) != 0)
             throw new InvalidOperationException("A token is already lent to the runtime; one download with a token at a time.");
-        return new Loan(token.Trim());
+        try
+        {
+            return new Loan(token.Trim());
+        }
+        catch
+        {
+            Interlocked.Exchange(ref _loanOutstanding, 0); // nothing was lent
+            throw;
+        }
     }
 
     private sealed class Loan : IDisposable
@@ -70,9 +83,10 @@ public static class HuggingFaceToken
     public static async Task<(string? account, string? problem)> WhoIsAsync(
         string token, HttpClient? http = null, CancellationToken cancellationToken = default)
     {
+        var ownClient = http == null;
+        http ??= new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
         try
         {
-            http ??= new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             using var request = new HttpRequestMessage(HttpMethod.Get, WhoAmIUrl);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
             using var response = await http.SendAsync(request, cancellationToken);
@@ -89,11 +103,16 @@ public static class HuggingFaceToken
                 ? (null, "Hugging Face answered without naming an account")
                 : (name, null);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or FormatException
-                                      or InvalidOperationException or TaskCanceledException)
+        catch (Exception ex)
         {
+            // Whatever went wrong is the answer — "timeout" when Hugging
+            // Face did not answer in time, else the failure's own words.
             var timedOut = ex is TaskCanceledException && !cancellationToken.IsCancellationRequested;
             return (null, timedOut ? "timeout" : ex.Message);
+        }
+        finally
+        {
+            if (ownClient) http.Dispose();
         }
     }
 }

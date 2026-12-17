@@ -95,13 +95,13 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 {
                     RegistryService.SetString(RegistryService.VoiceKeyName(eng.Id), eng.ApiKey ?? "");
                     if (eng.Id == "azure") RegistryService.SetString("AzureVoiceKey", eng.ApiKey ?? "");
-                    Voices?.MarkStale(); // other voices may be listable now — or not any more
+                    CredentialChanged();
                 }
                 else if (e.PropertyName == nameof(CloudEngineSetting.Region))
                 {
                     RegistryService.SetString($"{Cap(eng.Id)}VoiceRegion", eng.Region ?? "");
                     if (eng.Id == "azure") RegistryService.SetString("AzureVoiceRegion", eng.Region ?? "");
-                    Voices?.MarkStale();
+                    CredentialChanged();
                 }
             };
             setting.PropertyChanged += handler;
@@ -136,10 +136,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             {
                 if (e.PropertyName != nameof(CloudEngineSetting.ApiKey)) return;
                 RegistryService.SetString(RegistryService.VoiceKeyName(engineId), ((CloudEngineSetting)s!).ApiKey ?? "");
-                // With a token the engine's gated voices become listable —
-                // without one they stop being. The Voices tab reloads for it;
-                // a tab already loaded would otherwise keep the old list.
-                Voices?.MarkStale();
+                CredentialChanged();
             };
             setting.PropertyChanged += handler;
             _eventSubscriptions.Add(Disposable.Create(() => setting.PropertyChanged -= handler));
@@ -163,6 +160,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         // Check adapter installation status
         RefreshInstallStatus();
+    }
+
+    /// <summary>
+    /// A credential was saved or cleared. Other voices may be listable now —
+    /// or not any more: the Voices tab reloads the next time it is opened (a
+    /// tab already loaded would otherwise keep the old list), and the
+    /// Engines tab's "key saved" badge follows.
+    /// </summary>
+    private void CredentialChanged()
+    {
+        Voices?.MarkStale();
+        Engines?.RefreshKeyHints();
     }
 
     // Track event subscriptions for cleanup

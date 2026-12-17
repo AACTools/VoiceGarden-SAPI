@@ -67,6 +67,13 @@ public static partial class LocalEngineService
 
         /// <summary>The runtime refuses to download the model as things stand (catalogue availability "blocked").</summary>
         public bool Blocked { get; init; }
+
+        /// <summary>
+        /// The runtime knows the model's files (it states their size). A
+        /// gated model without that has no file digests pinned yet, and the
+        /// runtime refuses to download it even for an approved token.
+        /// </summary>
+        public bool FilesKnown => FileSizeMb > 0;
     }
 
     /// <summary>
@@ -612,14 +619,14 @@ public static partial class LocalEngineService
             return -3;
         }
 
-        var (friendly, config, attributes) = BuildTokenValues(engine, voice, engine.InstallDir);
-        var tokenName = TokenName(engine, voice);
         var regPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "VoiceGardenSAPIAdapter", "promote_local_engine.reg");
 
         try
         {
+            var (friendly, config, attributes) = BuildTokenValues(engine, voice, engine.InstallDir);
+            var tokenName = TokenName(engine, voice);
             if (Promote(engine, voice)) return 0; // already elevated
 
             // regedit's own encoding: reg.exe reads a UTF-8 file without a

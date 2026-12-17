@@ -70,6 +70,11 @@ public partial class CredentialsForm : ObservableObject
     /// <summary>What the screen reader calls the token box ("OpenAI API key", "Phonon TTS Hugging Face token").</summary>
     public string KeyAutomationName => $"{DisplayName} {PrimaryLabel}";
 
+    /// <summary>What the screen reader calls the Verify button — a token is not "credentials".</summary>
+    public string VerifyAutomationName => IsOptional
+        ? Loc.GetString("VerifyHuggingFaceTokenOf", DisplayName)
+        : Loc.GetString("VerifyCredentialsOf", DisplayName);
+
     [ObservableProperty] private bool isVerifying;
 
     [RelayCommand]

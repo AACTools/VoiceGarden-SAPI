@@ -140,6 +140,15 @@
   <data name="InstallCancelled" xml:space="preserve">
     <value>Install cancelled (admin permission denied)</value>
   </data>
+  <data name="RemoveCancelled" xml:space="preserve">
+    <value>Removal cancelled (admin permission denied) - the voice is still installed</value>
+  </data>
+  <data name="VerifyCredentialsOf" xml:space="preserve">
+    <value>Verify {0} credentials</value>
+  </data>
+  <data name="VerifyHuggingFaceTokenOf" xml:space="preserve">
+    <value>Verify the {0} Hugging Face token</value>
+  </data>
   <data name="Installed" xml:space="preserve">
     <value>Installed</value>
   </data>
@@ -491,7 +500,7 @@
     <value>Licence: {0}</value>
   </data>
   <data name="EngineSetupsUnavailable" xml:space="preserve">
-    <value>The speech runtime's engine list could not be read, so its offline engines are not listed - {0}</value>
+    <value>The speech runtime's engine list could not be read, so its offline engines are not listed and its cloud engines come from a built-in list - {0}</value>
   </data>
   <data name="LocalEngineCatalogueFailed" xml:space="preserve">
     <value>{0}: its voices could not be read from the speech runtime - {1}</value>

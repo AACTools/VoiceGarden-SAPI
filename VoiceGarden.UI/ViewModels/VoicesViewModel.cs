@@ -302,7 +302,7 @@ public partial class VoicesViewModel : ObservableObject
         AllVoices.Clear();
         FilteredVoices.Clear();
         _loadedEngines.Clear();
-        var notes = new List<string>();
+        var notes = new LoadNotes();
         var skippedNoKey = new List<string>();
 
         try
@@ -347,7 +347,7 @@ public partial class VoicesViewModel : ObservableObject
             if (repaired > 0)
             {
                 await RefreshInstalledStatus();
-                notes.Add(Loc.GetString("VoicesSampleRateFixed", repaired));
+                notes.Info(Loc.GetString("VoicesSampleRateFixed", repaired));
             }
 
             RebuildFilterOptions();
@@ -365,17 +365,19 @@ public partial class VoicesViewModel : ObservableObject
                 suffixes.Add(Loc.GetString("VoicesMissingKey", skippedNoKey[0]));
             else if (skippedNoKey.Count > 1)
                 suffixes.Add(Loc.GetString("VoicesSkippedNoKey", skippedNoKey.Count));
-            if (notes.Count > 0) suffixes.AddRange(notes);
+            if (notes.Count > 0) suffixes.AddRange(notes.StatusLine());
             StatusText = suffixes.Count > 0 ? $"{summary} — {string.Join("; ", suffixes)}" : summary;
 
-            // Fetch failures and missing keys go to the banner so they are
-            // seen even when the status line scrolls away.
+            // Problems (fetch failures, a catalogue that could not be read)
+            // and missing keys go to the banner so they are seen even when
+            // the status line scrolls away. Information does not: the banner
+            // is announced assertively.
             var bannerProblems = new List<string>();
             if (skippedNoKey.Count > 0)
                 bannerProblems.Add(skippedNoKey.Count == 1
                     ? Loc.GetString("VoicesMissingKey", skippedNoKey[0])
                     : Loc.GetString("VoicesSkippedNoKey", skippedNoKey.Count));
-            bannerProblems.AddRange(notes.Where(n => n.Contains(':')));
+            bannerProblems.AddRange(notes.Banner());
             if (bannerProblems.Count > 0)
                 ShowError(string.Join("  ·  ", bannerProblems));
         }
@@ -411,7 +413,7 @@ public partial class VoicesViewModel : ObservableObject
     /// held back. When the runtime cannot answer, that is a note too: the tab
     /// does not fall back to an old list.
     /// </summary>
-    private async Task LoadLocalEngineEntriesAsync(LocalEngineService.LocalEngine engine, List<string> notes)
+    private async Task LoadLocalEngineEntriesAsync(LocalEngineService.LocalEngine engine, LoadNotes notes)
     {
         if (!engine.IsWrapperManaged)
         {
@@ -429,18 +431,19 @@ public partial class VoicesViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            notes.Add(Loc.GetString("LocalEngineCatalogueFailed", engineName, ex.Message));
+            notes.Problem(Loc.GetString("LocalEngineCatalogueFailed", engineName, ex.Message));
             return;
         }
         if (fresh == null)
         {
-            notes.Add(Loc.GetString("LocalEngineNoModels", engineName));
+            notes.Info(Loc.GetString("LocalEngineNoModels", engineName));
             return;
         }
 
         var heldBack = LocalEngineService.GatedModelsMissingToken(fresh);
         if (heldBack > 0)
-            notes.Add(Loc.GetString("VoicesGatedModelsNote", engineName, heldBack) + EngineCatalogItem.LicenceNote(fresh.GatedLicenses));
+            // Information, not an error: a voice the user could have with a token.
+            notes.Info(Loc.GetString("VoicesGatedModelsNote", engineName, heldBack) + EngineCatalogItem.LicenceNote(fresh.GatedLicenses));
         AddLocalEngineEntries(fresh);
     }
 
@@ -470,7 +473,7 @@ public partial class VoicesViewModel : ObservableObject
         }
     }
 
-    private async Task LoadSherpaEntries(List<string> notes)
+    private async Task LoadSherpaEntries(LoadNotes notes)
     {
         StatusText = Loc.GetString("LoadingCatalog");
         try
@@ -485,7 +488,7 @@ public partial class VoicesViewModel : ObservableObject
                 }
                 catch (Exception ex)
                 {
-                    notes.Add(Loc.GetString("VoicesFetchFailed", Loc.GetString("SherpaOnnxEngineName"), ex.Message));
+                    notes.Problem(Loc.GetString("VoicesFetchFailed", Loc.GetString("SherpaOnnxEngineName"), ex.Message));
                     catalog = new();
                 }
 
@@ -538,11 +541,11 @@ public partial class VoicesViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            notes.Add(Loc.GetString("VoicesFetchFailed", Loc.GetString("SherpaOnnxEngineName"), ex.Message));
+            notes.Problem(Loc.GetString("VoicesFetchFailed", Loc.GetString("SherpaOnnxEngineName"), ex.Message));
         }
     }
 
-    private async Task FetchCloudVoices(string engineId, string engineName, string key, string region, List<string> notes)
+    private async Task FetchCloudVoices(string engineId, string engineName, string key, string region, LoadNotes notes)
     {
         StatusText = Loc.GetString("FetchingVoices", engineName);
         try
@@ -578,7 +581,7 @@ public partial class VoicesViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            notes.Add(Loc.GetString("VoicesFetchFailed", engineName, ex.Message));
+            notes.Problem(Loc.GetString("VoicesFetchFailed", engineName, ex.Message));
         }
     }
 
@@ -1055,15 +1058,15 @@ public partial class VoicesViewModel : ObservableObject
             // also drops a clone's row, which has no life without its token;
             // every other voice keeps its row, ready to install again.
             await RefreshInstalledStatus();
+            ApplyFilter(); // a clone whose token is gone is out of AllVoices, and so of the list
             if (rc == 0 && (!AllVoices.Contains(voice) || !voice.IsInstalled))
             {
-                ApplyFilter();
                 StatusText = Loc.GetString("RemovedVoices", 1);
                 ClearError();
             }
             else
             {
-                var msg = rc == -2 ? Loc.GetString("InstallCancelled") : Loc.GetString("VoicesUnpromoteFailed", 0, 1);
+                var msg = rc == -2 ? Loc.GetString("RemoveCancelled") : Loc.GetString("VoicesUnpromoteFailed", 0, 1);
                 StatusText = msg;
                 ShowError(msg);
             }
@@ -1086,34 +1089,24 @@ public partial class VoicesViewModel : ObservableObject
         }
 
         IsLoading = true;
-        int removed = 0, failed = 0, cancelled = 0;
+        var cancelled = 0;
         try
         {
             foreach (var voice in selected)
             {
                 var rc = await Task.Run(() => VoicePromotionService.UnpromoteElevated(voice.TokenName));
-                if (rc == 0)
-                {
-                    voice.IsInstalled = false;
-                    removed++;
-                }
-                else if (rc == -2)
-                {
-                    cancelled++;
-                    failed++;
-                }
-                else
-                {
-                    failed++;
-                }
+                if (rc == -2) cancelled++;
             }
 
             // Recompute from the registry rather than trusting per-call
             // results — the "Installed" badges must reflect actual token
-            // state even when an elevated import raced or failed silently.
+            // state even when an elevated import raced or failed silently,
+            // and a clone whose token is gone has no row.
             await RefreshInstalledStatus();
             ApplyFilter();
             UpdateCounts();
+            var removed = selected.Count(voice => !AllVoices.Contains(voice) || !voice.IsInstalled);
+            var failed = selected.Count - removed;
 
             if (failed == 0)
             {
@@ -1123,8 +1116,7 @@ public partial class VoicesViewModel : ObservableObject
             else
             {
                 var friendly = Loc.GetString("VoicesUnpromoteFailed", removed, failed);
-                if (cancelled == failed)
-                    friendly = Loc.GetString("InstallCancelled");
+                if (cancelled == failed) friendly = Loc.GetString("RemoveCancelled");
                 StatusText = friendly;
                 ShowError(friendly);
             }

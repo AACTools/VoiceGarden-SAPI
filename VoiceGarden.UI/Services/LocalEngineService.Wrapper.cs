@@ -129,13 +129,14 @@ public static partial class LocalEngineService
     /// does not stand behind as experimental, and blocks the ones it will
     /// not download. Such a model is listed only when the user already has
     /// it, or when it is one of the gated models and a token is available
-    /// (<paramref name="includeGated"/>).
+    /// (<paramref name="includeGated"/>) — and the runtime has the model's
+    /// files pinned, without which no token is enough.
     /// </summary>
     public static bool IsOffered(LocalModel model, bool includeGated = false) =>
         !string.IsNullOrEmpty(model.Id)
         && (model.Installed
             || (!model.Experimental && !model.Blocked)
-            || (includeGated && model.Gated));
+            || (includeGated && model.Gated && model.FilesKnown));
 
     /// <summary>
     /// Whether a licence forbids commercial use, by its identifier: the
@@ -188,8 +189,10 @@ public static partial class LocalEngineService
         var catalogue = TtsClient.GetLocalModels(engineId).Select(ToLocalModel).ToList();
         var offered = catalogue.Where(model => IsOffered(model, includeGated)).ToList();
 
-        // What a token would unlock: the gated models the user does not have yet.
-        var locked = catalogue.Where(model => model.Gated && !model.Installed).ToList();
+        // What a token would unlock: the gated models the user does not have
+        // yet whose files the runtime has pinned. (Of the others it says so
+        // only by stating no file size; they are not offered, and not counted.)
+        var locked = catalogue.Where(model => model.Gated && !model.Installed && model.FilesKnown).ToList();
         if (offered.Count == 0 && locked.Count == 0) return null;
 
         // The slower half of the read (the wrapper looks at every installed
@@ -236,14 +239,19 @@ public static partial class LocalEngineService
     /// <summary>
     /// The token for an engine's gated models, as the user entered it in the
     /// app — kept under "<Engine>VoiceKey" like the cloud engines' keys — or
-    /// failing that, the one already in this process's environment.
+    /// failing that, one already in this process's environment, under either
+    /// of the two names the runtime reads.
     /// </summary>
     public static string? GatedModelsToken(string engineId)
     {
         var stored = RegistryService.GetString(RegistryService.VoiceKeyName(engineId));
         if (!string.IsNullOrWhiteSpace(stored)) return stored;
-        var fromEnvironment = Environment.GetEnvironmentVariable(HuggingFaceToken.EnvironmentVariable);
-        return string.IsNullOrWhiteSpace(fromEnvironment) ? null : fromEnvironment;
+        foreach (var name in HuggingFaceToken.EnvironmentVariables)
+        {
+            var fromEnvironment = Environment.GetEnvironmentVariable(name);
+            if (!string.IsNullOrWhiteSpace(fromEnvironment)) return fromEnvironment;
+        }
+        return null;
     }
 
     /// <summary>The engine has gated models and the user has supplied a token for them.</summary>

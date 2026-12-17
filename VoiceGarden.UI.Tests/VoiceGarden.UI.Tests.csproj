@@ -34,6 +34,8 @@
     <Compile Include="..\VoiceGarden.UI\Services\RegistryService.cs" Link="Services\RegistryService.cs" />
     <!-- The Hugging Face token loaned to the runtime for gated models. -->
     <Compile Include="..\VoiceGarden.UI\Services\HuggingFaceToken.cs" Link="Services\HuggingFaceToken.cs" />
+    <!-- What the Voices tab says after loading (information vs. problems). -->
+    <Compile Include="..\VoiceGarden.UI\Models\LoadNotes.cs" Link="Models\LoadNotes.cs" />
     <!-- Cloning core only (store/validate/token/WAV); the catalog-bound half
          drags in the sherpa catalog + promotion services. -->
     <Compile Include="..\VoiceGarden.UI\Services\VoiceCloneService.cs" Link="Services\VoiceCloneService.cs" />

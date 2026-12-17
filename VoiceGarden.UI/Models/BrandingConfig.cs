@@ -62,11 +62,14 @@ public class EngineDefinition
     /// </summary>
     public static LocalEngineCatalog AvailableLocalEngines(bool includeGated = false)
     {
+        // Read first: it is what sets EngineDiscoveryProblem when it fails.
+        var runtimeEngines = RuntimeEngines.Value;
+
         var problems = new List<string>();
         if (EngineDiscoveryProblem.Length > 0)
             problems.Add(Localization.Loc.GetString("EngineSetupsUnavailable", EngineDiscoveryProblem));
 
-        var ids = RuntimeEngines.Value.Select(engine => engine.Id ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ids = runtimeEngines.Select(engine => engine.Id ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
         var engines = Services.LocalEngineService.Catalog
             .Where(engine => ids.Contains(engine.EngineId))
             .ToList();

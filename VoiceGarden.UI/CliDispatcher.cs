@@ -411,7 +411,7 @@ public static partial class CliDispatcher
             Console.WriteLine($"Downloading {engine.EngineId} ({engine.FileNames.Length} GGUFs)...");
             Services.LocalEngineService.DownloadAsync(engine, progress).GetAwaiter().GetResult();
             Console.WriteLine("Done");
-            return 0;
+            return problems.Count > 0 ? 1 : 0;
         }
 
         // Catalogued models: the one named, or every model that needs no
@@ -424,7 +424,7 @@ public static partial class CliDispatcher
             wanted = new[]
             {
                 engine.Models.FirstOrDefault(m => m.Id.Equals(args[3], StringComparison.OrdinalIgnoreCase))
-                    ?? throw new ArgumentException($"Unknown model '{args[3]}' for {engine.DisplayName}. Available: {string.Join(", ", engine.Models.Select(m => m.Id))}"),
+                    ?? throw new ArgumentException(UnknownModelMessage(engine, args[3], "Unknown model")),
             };
         }
         else
@@ -446,7 +446,21 @@ public static partial class CliDispatcher
                 gatedToken: Services.LocalEngineService.GatedModelsToken(engine.EngineId)).GetAwaiter().GetResult();
         }
         Console.WriteLine("Done");
-        return 0;
+        return problems.Count > 0 ? 1 : 0;
+    }
+
+    /// <summary>
+    /// Why a model id is not known — and, when the engine has gated models
+    /// that are not listed, that a missing token is the likely reason.
+    /// </summary>
+    private static string UnknownModelMessage(Services.LocalEngineService.LocalEngine engine, string id, string what)
+    {
+        var available = string.Join(", ", engine.Models.Select(m => m.Id));
+        var message = $"{what} '{id}' for {engine.DisplayName}. Available: {(available.Length > 0 ? available : "(none listed)")}";
+        var heldBack = Services.LocalEngineService.GatedModelsMissingToken(engine);
+        return heldBack > 0
+            ? $"{message}. Its {heldBack} gated model(s) are not listed: they need a Hugging Face token (the Credentials tab in the app, or HF_TOKEN)."
+            : message;
     }
 
     private static int RunLocalEnginesPromoteAll()
@@ -473,20 +487,19 @@ public static partial class CliDispatcher
             Console.Error.WriteLine($"Unknown local engine '{args[2]}'. Available: {string.Join(", ", engines.Select(e => e.EngineId))}");
             return 1;
         }
-        var available = string.Join(", ", engine.Voices.Select(v => string.IsNullOrEmpty(v.Id) ? $"{v.ModelId} (model id)" : v.Id));
-        // A catalogued engine lists a voice per model, so the one to promote
-        // is named unless there is only one.
+        // A catalogued engine lists a voice per model, including models not
+        // downloaded yet. Without a name, the one to promote is the engine's
+        // only downloaded voice; with several downloaded, it is named.
         var voice = args.Length >= 4
             ? engine.Voices.FirstOrDefault(v => v.Id.Equals(args[3], StringComparison.OrdinalIgnoreCase)
                                           || string.Equals(v.ModelId, args[3], StringComparison.OrdinalIgnoreCase))
-            : engine.Voices.Length == 1 || !engine.IsWrapperManaged
-                ? engine.Voices.FirstOrDefault()
-                : null;
+            : PickDownloaded(engine);
         if (voice == null)
         {
+            var available = string.Join(", ", engine.Voices.Select(v => string.IsNullOrEmpty(v.Id) ? $"{v.ModelId} (model id)" : v.Id));
             Console.Error.WriteLine(args.Length >= 4
-                ? $"Voice or model '{args[3]}' not found. Available: {(available.Length > 0 ? available : "(none listed)")}"
-                : $"{engine.DisplayName} lists {engine.Voices.Length} voices; name the one to promote. Available: {available}");
+                ? UnknownModelMessage(engine, args[3], "Unknown voice or model")
+                : $"{engine.DisplayName} has {engine.Voices.Count(v => Services.LocalEngineService.IsInstalled(engine, v))} voice(s) downloaded; name the one to promote. Available: {available}");
             return 1;
         }
         if (!Services.LocalEngineService.IsInstalled(engine, voice))
@@ -500,7 +513,19 @@ public static partial class CliDispatcher
             return 1;
         }
         Console.WriteLine($"Promoted {Services.LocalEngineService.TokenName(engine, voice)}");
-        return 0;
+        return problems.Count > 0 ? 1 : 0;
+    }
+
+    /// <summary>
+    /// The voice to promote when none is named: the engine's only downloaded
+    /// voice. (The hand-downloaded engines share one download, so any voice
+    /// of them will do, as before.)
+    /// </summary>
+    private static Services.LocalEngineService.EngineVoice? PickDownloaded(Services.LocalEngineService.LocalEngine engine)
+    {
+        if (!engine.IsWrapperManaged) return engine.Voices.FirstOrDefault();
+        var downloaded = engine.Voices.Where(v => Services.LocalEngineService.IsInstalled(engine, v)).ToList();
+        return downloaded.Count == 1 ? downloaded[0] : null;
     }
 
     private static int RunModelsList()

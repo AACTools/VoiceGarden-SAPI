@@ -64,6 +64,19 @@ public sealed class LocalEngineWrapperTests
         Assert.True(LocalEngineService.IsOffered(blocked with { Installed = true }));
     }
 
+    [Fact]
+    public void AGatedModelWhoseFilesTheRuntimeHasNotPinnedIsNotOfferedEvenWithAToken()
+    {
+        // The runtime lists such a model like any other gated one, and says
+        // only by stating no file size that it has no digests for it: with
+        // an approved token the download fails on a maintainer-facing error.
+        var unpinned = Gated40m("phonon-40m-xx") with { FileSizeMb = 0 };
+        Assert.False(unpinned.FilesKnown);
+        Assert.False(LocalEngineService.IsOffered(unpinned, includeGated: true));
+        Assert.True(LocalEngineService.IsOffered(unpinned with { Installed = true }, includeGated: true)); // had it already: listed
+        Assert.True(Gated40m().FilesKnown);
+    }
+
     [Theory]
     [InlineData("blocked", "gated:no-token", true)]
     [InlineData("blocked", "gated", true)]
