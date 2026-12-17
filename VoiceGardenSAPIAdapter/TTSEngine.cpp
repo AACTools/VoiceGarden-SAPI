@@ -915,6 +915,14 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
     CheckHrNotFound(pConfigKey->GetStringValue(L"Key", &pszKey));
     CheckHrNotFound(pConfigKey->GetStringValue(L"Region", &pszRegion));
 
+    // A model of the wrapper's own catalogue (a Phonon voice): the wrapper
+    // resolves the model's files from its id. Only a token that carries
+    // nothing else is opened this way (see the engine creation below) —
+    // explicit credentials always win, as they do in the wrapper itself.
+    CSpDynamicString pszModelId;
+    CheckHrNotFound(pConfigKey->GetStringValue(L"ModelId", &pszModelId));
+    const std::string catalogueModelId = pszModelId.m_psz ? WStringToUTF8(std::wstring(pszModelId.m_psz)) : "";
+
     // Build credentials JSON for rust-tts-wrapper
     std::string credsJson;
     if (lowerType == "google" || lowerType == "openai" || lowerType == "elevenlabs" ||
@@ -1022,58 +1030,6 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
             return false;
         }
     }
-    else if (lowerType == "phonon")
-    {
-        // Phonon (Gradium, pure-Rust `ptts` runtime): modelPath is the checkpoint
-        // folder (config.json, tokenizer.json, model.q8.gguf|model.safetensors,
-        // voices/). Everything else is optional.
-        CSpDynamicString pszPhModel, pszPhLang, pszPhQuant, pszPhVoiceFile, pszPhAligner, pszPhP2gModel, pszPhP2gLang;
-        bool hasModel = !CheckHrNotFound(pConfigKey->GetStringValue(L"PhononModelPath", &pszPhModel)) && pszPhModel.m_psz;
-        if (hasModel)
-        {
-            auto toForward = [](const wchar_t* w) {
-                std::string s = WStringToUTF8(std::wstring(w));
-                std::replace(s.begin(), s.end(), '\\', '/');
-                return s;
-            };
-            credsJson = "{\"modelPath\":\"" + toForward(pszPhModel.m_psz) + "\"";
-            if (pszVoice.m_psz && *pszVoice.m_psz)
-                credsJson += ",\"voice\":\"" + WStringToUTF8(std::wstring(pszVoice.m_psz)) + "\"";
-            if (!CheckHrNotFound(pConfigKey->GetStringValue(L"PhononLanguage", &pszPhLang)) && pszPhLang.m_psz)
-                credsJson += ",\"language\":\"" + WStringToUTF8(std::wstring(pszPhLang.m_psz)) + "\"";
-            if (!CheckHrNotFound(pConfigKey->GetStringValue(L"PhononQuant", &pszPhQuant)) && pszPhQuant.m_psz)
-                credsJson += ",\"quant\":\"" + WStringToUTF8(std::wstring(pszPhQuant.m_psz)) + "\"";
-            if (!CheckHrNotFound(pConfigKey->GetStringValue(L"PhononVoiceFile", &pszPhVoiceFile)) && pszPhVoiceFile.m_psz)
-                credsJson += ",\"voiceFile\":\"" + toForward(pszPhVoiceFile.m_psz) + "\"";
-            if (!CheckHrNotFound(pConfigKey->GetStringValue(L"PhononWordAligner", &pszPhAligner)) && pszPhAligner.m_psz)
-                credsJson += ",\"wordAligner\":\"" + WStringToUTF8(std::wstring(pszPhAligner.m_psz)) + "\"";
-            if (!CheckHrNotFound(pConfigKey->GetStringValue(L"PhononP2gModel", &pszPhP2gModel)) && pszPhP2gModel.m_psz)
-                credsJson += ",\"p2gModel\":\"" + toForward(pszPhP2gModel.m_psz) + "\"";
-            if (!CheckHrNotFound(pConfigKey->GetStringValue(L"PhononP2gLang", &pszPhP2gLang)) && pszPhP2gLang.m_psz)
-                credsJson += ",\"p2gLang\":\"" + WStringToUTF8(std::wstring(pszPhP2gLang.m_psz)) + "\"";
-            // temperature / seed are stored as string values (ISpDataKey is string-only)
-            CSpDynamicString pszPhTemp, pszPhSeed;
-            if (!CheckHrNotFound(pConfigKey->GetStringValue(L"PhononTemperature", &pszPhTemp)) && pszPhTemp.m_psz)
-            {
-                try { credsJson += ",\"temperature\":" + std::to_string(std::stod(WStringToUTF8(std::wstring(pszPhTemp.m_psz)))); }
-                catch (...) { /* non-numeric — omit */ }
-            }
-            if (!CheckHrNotFound(pConfigKey->GetStringValue(L"PhononSeed", &pszPhSeed)) && pszPhSeed.m_psz)
-            {
-                try { credsJson += ",\"seed\":" + std::to_string(std::stoul(WStringToUTF8(std::wstring(pszPhSeed.m_psz)))); }
-                catch (...) { /* non-numeric — omit */ }
-            }
-            credsJson += "}";
-            LogInfo("RustTts: phonon credentials: {}", credsJson);
-        }
-        else
-        {
-            // No explicit checkpoint folder: this is a wrapper-managed token
-            // (ModelId) — leave credsJson empty and let the engine-creation
-            // step below resolve it through tts_create_for_model.
-            LogInfo("RustTts: phonon voice has no PhononModelPath; deferring to ModelId");
-        }
-    }
     else if (lowerType == "sherpaonnx")
     {
         // SherpaOnnx via Rust. Derive modelId and modelPath from the registry.
@@ -1137,34 +1093,34 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
             return false;
         }
     }
-    else
+    else if (pszKey.m_psz && *pszKey.m_psz)
     {
         // Generic: pass apiKey
-        std::string key = pszKey.m_psz ? WStringToUTF8(std::wstring(pszKey.m_psz)) : "";
+        std::string key = WStringToUTF8(std::wstring(pszKey.m_psz));
         credsJson = "{\"apiKey\":\"" + key + "\"}";
     }
+    // else: no key and no branch of its own above. With a ModelId the
+    // wrapper's catalogue is the credential (below); without one the wrapper
+    // is asked with no credentials and says what is missing.
 
-    // Create the RustTts engine.
-    // If the token carries a ModelId (local catalogued engines: phonon, pocket,
-    // omnivoice-local, qwen3-local), let the wrapper resolve paths/credentials
-    // from its own model catalogue instead of hand-building a creds JSON.
+    // Create the RustTts engine. A token with explicit credentials opens the
+    // engine with them whatever else it carries. One with only a catalogue
+    // ModelId is opened through tts_create_for_model, so the wrapper resolves
+    // the model's files. There is no fallback between the two: a token that
+    // names a model it cannot open fails, and SAPI is told so.
     {
         m_rustTts = std::make_unique<RustTts::Engine>();
-        CSpDynamicString pszModelId;
-        bool hasModelId = pConfigKey != nullptr &&
-            SUCCEEDED(pConfigKey->GetStringValue(L"ModelId", &pszModelId)) && pszModelId.m_psz && *pszModelId.m_psz;
-
-        bool created = false;
-        if (hasModelId)
+        const bool created = credsJson.empty()
+            ? (catalogueModelId.empty()
+                ? m_rustTts->Create(lowerType, std::string())
+                : m_rustTts->CreateForModel(lowerType, catalogueModelId))
+            : m_rustTts->Create(lowerType, credsJson);
+        if (!created)
         {
-            std::string modelId = WStringToUTF8(std::wstring(pszModelId.m_psz));
-            created = m_rustTts->CreateForModel(lowerType, modelId);
-            if (!created)
-                LogWarn("RustTts: CreateForModel '{}/{}' failed, falling back to credentials", lowerType, modelId);
-        }
-        if (!created && !m_rustTts->Create(lowerType, credsJson))
-        {
-            LogWarn("RustTts: failed to create engine '{}', falling back", lowerType);
+            if (credsJson.empty() && !catalogueModelId.empty())
+                LogWarn("RustTts: failed to open engine '{}' for catalogue model '{}'", lowerType, catalogueModelId);
+            else
+                LogWarn("RustTts: failed to create engine '{}'", lowerType);
             m_rustTts.reset();
             return false;
         }
