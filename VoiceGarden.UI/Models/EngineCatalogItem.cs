@@ -134,6 +134,36 @@ public partial class EngineCatalogItem : ObservableObject
 
     public bool HasLanguages => Languages.Count > 0;
 
+    /// <summary>
+    /// "No key" is said only while no optional credential is stored. Once
+    /// one is, the row says so — and does not also say no key is needed.
+    /// </summary>
+    public bool ShowsNoCredsBadge => !NeedsCredentials && !HasStoredKey;
+
+    /// <summary>A licence for a tooltip: its name, and what it means where that is short to say ("Licence CC-BY-NC-4.0: not for commercial use").</summary>
+    public static string LicenceText(string license) =>
+        Localization.Loc.GetString(Services.LocalEngineService.IsNonCommercialLicense(license)
+            ? "LicenseNonCommercialTip" : "LicenseTip", license);
+
+    /// <summary>Licences as a list in a sentence, each with what it means where that is short to say ("CC-BY-NC-4.0 (not for commercial use)").</summary>
+    public static string LicenceNames(IReadOnlyList<string> licenses) =>
+        string.Join(", ", licenses.Select(license => Services.LocalEngineService.IsNonCommercialLicense(license)
+            ? Localization.Loc.GetString("LicenseNonCommercialShort", license)
+            : license));
+
+    /// <summary>
+    /// "Licence of those voices: …" — the sentence a note adds when the
+    /// runtime names the licences of the voices the note is about; nothing
+    /// when it does not.
+    /// </summary>
+    public static string LicenceNote(IReadOnlyList<string> licenses) =>
+        licenses.Count == 0 ? "" : " " + Localization.Loc.GetString("GatedVoicesLicence", LicenceNames(licenses));
+
+    partial void OnHasStoredKeyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowsNoCredsBadge));
+    }
+
     partial void OnIsSelectedChanged(bool value)
     {
         SelectionChanged?.Invoke(this, value);
@@ -158,7 +188,6 @@ public partial class EngineCatalogItem : ObservableObject
         "region" => Localization.Loc.GetString("FieldRegion"),
         "userId" => Localization.Loc.GetString("FieldUserId"),
         "instanceId" => Localization.Loc.GetString("FieldInstanceId"),
-        "hfToken" => Localization.Loc.GetString("FieldHuggingFaceToken"),
         _ => key,
     };
 }

@@ -18,34 +18,44 @@ namespace VoiceGarden.UI.ViewModels;
 /// </summary>
 public partial class CredentialsForm : ObservableObject
 {
-    /// <summary>
-    /// The app's name for the credential an engine works without but that
-    /// unlocks more of it: today the token for a catalogued engine's gated
-    /// models. Not a wrapper credential — the runtime reads it from the
-    /// environment (see HuggingFaceToken).
-    /// </summary>
-    public const string OptionalCredentialKey = "hfToken";
-
     public CloudEngineSetting Setting { get; }
 
     /// <summary>Invoked after a verification completes (parent refreshes key badges).</summary>
     public Action? Verified { get; set; }
 
-    /// <summary>An optional credential: the engine works without it; it unlocks more of the engine.</summary>
+    /// <summary>
+    /// An optional credential: the engine works without it; it unlocks more
+    /// of the engine. Today that is the token for a catalogued engine's
+    /// gated models. It is not a credential of the runtime's — the runtime
+    /// reads that token from the environment (see HuggingFaceToken) — so
+    /// the app names the field itself and says why it is offered in
+    /// <see cref="Note"/>.
+    /// </summary>
     public bool IsOptional { get; }
 
-    public CredentialsForm(CloudEngineSetting setting, bool isOptional = false)
+    /// <summary>
+    /// Why an optional credential is offered and what it does not do, in the
+    /// runtime's own words about the engine's models; empty for required ones.
+    /// Kept up to date by the tab as the models change.
+    /// </summary>
+    [ObservableProperty] private string note = "";
+
+    public CredentialsForm(CloudEngineSetting setting, bool isOptional = false, string note = "")
     {
         Setting = setting;
         IsOptional = isOptional;
+        Note = isOptional ? note : "";
+
         var def = EngineDefinition.DiscoverAll()
             .FirstOrDefault(d => d.Id.Equals(setting.Id, StringComparison.OrdinalIgnoreCase));
-        var keys = def?.CredentialKeys ?? (isOptional ? new[] { OptionalCredentialKey } : Array.Empty<string>());
+        var keys = def?.CredentialKeys ?? Array.Empty<string>();
 
-        PrimaryLabel = EngineCatalogItem.CredentialKeyLabel(
-            keys.FirstOrDefault(k => k is "apiKey" or "subscriptionKey" or "accessKeyId" or "token")
-            ?? keys.FirstOrDefault()
-            ?? "apiKey");
+        PrimaryLabel = isOptional
+            ? Loc.GetString("FieldHuggingFaceToken")
+            : EngineCatalogItem.CredentialKeyLabel(
+                keys.FirstOrDefault(k => k is "apiKey" or "subscriptionKey" or "accessKeyId" or "token")
+                ?? keys.FirstOrDefault()
+                ?? "apiKey");
 
         var secondaryKey = keys.FirstOrDefault(k => k is "region" or "userId" or "secretAccessKey");
         SecondaryLabel = secondaryKey != null ? EngineCatalogItem.CredentialKeyLabel(secondaryKey) : "";
@@ -59,9 +69,6 @@ public partial class CredentialsForm : ObservableObject
 
     /// <summary>What the screen reader calls the token box ("OpenAI API key", "Phonon TTS Hugging Face token").</summary>
     public string KeyAutomationName => $"{DisplayName} {PrimaryLabel}";
-
-    /// <summary>Why an optional credential is offered and what it does not do; empty for required ones.</summary>
-    public string Note => IsOptional ? Loc.GetString("OptionalTokenNote", DisplayName) : "";
 
     [ObservableProperty] private bool isVerifying;
 
@@ -115,6 +122,12 @@ public partial class CredentialsForm : ObservableObject
                 ? $"✓ {Loc.GetString("ValidResult", result.count)}"
                 : $"✗ {result.error}";
         }
+        catch (Exception ex)
+        {
+            // Shown, not thrown: the command that calls this has nothing to
+            // catch it with, and the status must not stay on "Validating".
+            Setting.VerificationStatus = $"✗ {ex.Message}";
+        }
         finally
         {
             IsVerifying = false;
@@ -165,27 +178,39 @@ public partial class CredentialsViewModel : ObservableObject
             .Where(s => s != null)
             .Select(s => s!)
             .ToList();
-        var optional = _owner.Engines.SelectedOptionalCredsEngines()
-            .Select(e => e.OptionalCredential)
-            .Where(s => s != null)
-            .Select(s => s!)
-            .ToList();
+        var optionalItems = _owner.Engines.SelectedOptionalCredsEngines();
 
         // Keep existing forms (verification state, in-progress edits) where possible.
         var existing = Forms.ToList();
         Forms.Clear();
-        foreach (var setting in required.Concat(optional))
-        {
-            var form = existing.FirstOrDefault(f => f.Id.Equals(setting.Id, StringComparison.OrdinalIgnoreCase))
-                       ?? new CredentialsForm(setting, isOptional: optional.Contains(setting));
-            form.Verified = RefreshKeyHints;
-            Forms.Add(form);
-        }
+        foreach (var setting in required)
+            AddForm(setting, optionalItem: null, existing);
+        foreach (var item in optionalItems)
+            if (item.OptionalCredential is { } setting) AddForm(setting, optionalItem: item, existing);
 
         StatusText = Forms.Count == 0
             ? Loc.GetString("CredentialsNoneNeeded")
             : Loc.GetString("CredentialsIntro");
     }
+
+    private void AddForm(CloudEngineSetting setting, EngineCatalogItem? optionalItem, List<CredentialsForm> existing)
+    {
+        var form = existing.FirstOrDefault(f => f.Id.Equals(setting.Id, StringComparison.OrdinalIgnoreCase))
+                   ?? new CredentialsForm(setting, isOptional: optionalItem != null, note: optionalItem == null ? "" : OptionalNote(optionalItem));
+        if (optionalItem != null) form.Note = OptionalNote(optionalItem);
+        form.Verified = RefreshKeyHints;
+        Forms.Add(form);
+    }
+
+    /// <summary>
+    /// Why an engine's optional credential is offered, in the runtime's own
+    /// words about its models: how many voices it unlocks, and their licences.
+    /// </summary>
+    private static string OptionalNote(EngineCatalogItem item) =>
+        item.LocalEngine is { } engine
+            ? Loc.GetString("OptionalTokenNote", item.DisplayName, engine.GatedModelCount)
+              + EngineCatalogItem.LicenceNote(engine.GatedLicenses)
+            : "";
 
     private void RefreshKeyHints() => _owner.Engines.RefreshKeyHints();
 

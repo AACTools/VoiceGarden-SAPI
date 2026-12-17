@@ -446,7 +446,7 @@
     <value>Offline speech that runs on this device. Models are downloaded and managed by the speech engine when you install a voice.</value>
   </data>
   <data name="LocalCatalogEngineDescGated" xml:space="preserve">
-    <value>Offline speech that runs on this device. Models are downloaded and managed by the speech engine when you install a voice; the extra languages need a Hugging Face token (Credentials tab).</value>
+    <value>Offline speech that runs on this device. Models are downloaded and managed by the speech engine when you install a voice; some of its voices need a Hugging Face token (Credentials tab).</value>
   </data>
   <data name="FieldHuggingFaceToken" xml:space="preserve">
     <value>Hugging Face token</value>
@@ -455,7 +455,13 @@
     <value>Optional</value>
   </data>
   <data name="OptionalTokenNote" xml:space="preserve">
-    <value>Optional: only for the extra languages of {0}. Their models are gated on Hugging Face. Accept each model's terms on its page there, then enter a token. These models are CC-BY-NC 4.0: free for non-commercial use only.</value>
+    <value>Optional: it unlocks {1} more voices of {0}. Their models are gated on Hugging Face: accept each model's terms on its page there, then enter a token.</value>
+  </data>
+  <data name="GatedVoicesLicence" xml:space="preserve">
+    <value>Licence of those voices: {0}.</value>
+  </data>
+  <data name="LicenseNonCommercialShort" xml:space="preserve">
+    <value>{0} (not for commercial use)</value>
   </data>
   <data name="EnterHuggingFaceToken" xml:space="preserve">
     <value>Enter a Hugging Face token</value>
@@ -473,7 +479,7 @@
     <value>optional</value>
   </data>
   <data name="VoicesGatedModelsNote" xml:space="preserve">
-    <value>{1} more {0} voices need a Hugging Face token (Credentials tab). They are for non-commercial use only.</value>
+    <value>{1} more {0} voices need a Hugging Face token (Credentials tab).</value>
   </data>
   <data name="LicenseNonCommercial" xml:space="preserve">
     <value>Non-commercial</value>

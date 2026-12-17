@@ -163,14 +163,60 @@ public sealed class LocalEngineWrapperTests
     }
 
     [Fact]
-    public void TokenNameOfSeveralVoicesOfAModelAppendsTheVoiceId()
+    public void AModelsFirstVoiceKeepsTheKeyThePlaceholderRowWasInstalledUnder()
     {
+        // Installed from the placeholder row, a voice gets the model's key
+        // ("Local-phonon-phonon-31m-en", no voice id yet). When the runtime
+        // then reports several voices, the first still answers to that key —
+        // so the tab still sees it as installed and can uninstall it.
+        var placeholder = new EngineVoice("", "en", "Phonon 31m") { ModelId = "phonon-31m-en" };
+        var installed = Engine(Model(installed: true));
+        var before = installed with { Voices = new[] { placeholder } };
         var alice = new EngineVoice("alice", "en", "Alice") { ModelId = "phonon-31m-en" };
         var bob = new EngineVoice("bob", "en", "Bob") { ModelId = "phonon-31m-en" };
-        var engine = Engine(Model()) with { Voices = new[] { alice, bob } };
+        var after = installed with { Voices = new[] { alice, bob } };
 
-        Assert.Equal("Local-phonon-phonon-31m-en-alice", LocalEngineService.TokenName(engine, alice));
-        Assert.Equal("Local-phonon-phonon-31m-en-bob", LocalEngineService.TokenName(engine, bob));
+        var key = LocalEngineService.TokenName(before, placeholder);
+        Assert.Equal("Local-phonon-phonon-31m-en", key);
+        Assert.Equal(key, LocalEngineService.TokenName(after, alice));
+        Assert.Equal("Local-phonon-phonon-31m-en-bob", LocalEngineService.TokenName(after, bob));
+    }
+
+    [Fact]
+    public void AnEngineWhoseOnlyModelsAreGatedIsStillACatalogueEngine()
+    {
+        // No token, so nothing is listed — but the engine exists, has the
+        // optional credential, and says how many voices are held back.
+        var engine = Engine() with { GatedModelCount = 15, GatedLicenses = new[] { "CC-BY-NC-4.0" } };
+
+        Assert.Empty(engine.Models);
+        Assert.True(engine.IsWrapperManaged);
+        Assert.True(engine.HasGatedModels);
+        Assert.Equal(15, LocalEngineService.GatedModelsMissingToken(engine, token: null));
+        Assert.Equal(15, LocalEngineService.GatedModelsMissingToken(engine, token: "  "));
+        Assert.Equal(0, LocalEngineService.GatedModelsMissingToken(engine, token: "hf_x"));
+        Assert.False(LocalEngineService.HasGatedModelsAccess(engine, token: ""));
+        Assert.True(LocalEngineService.HasGatedModelsAccess(engine, token: "hf_x"));
+    }
+
+    [Fact]
+    public void NothingIsHeldBackOnceEveryGatedModelIsInstalled()
+    {
+        // GatedModelCount counts what a token would still unlock.
+        var engine = Engine(Gated40m(installed: true)) with { GatedModelCount = 0 };
+        Assert.False(engine.HasGatedModels);
+        Assert.Equal(0, LocalEngineService.GatedModelsMissingToken(engine, token: null));
+    }
+
+    [Fact]
+    public void RegFileFilesAnUnknownLocaleAsUsEnglishLikeTheDirectWriteDoes()
+    {
+        var config = new Dictionary<string, string> { ["EngineType"] = "phonon", ["ModelId"] = "m" };
+        var attributes = new Dictionary<string, string> { ["Locale"] = "xx-QQ" };
+
+        var lines = LocalEngineService.RegFileLines("Local-phonon-m", "x", config, attributes);
+
+        Assert.Equal(2, lines.Count(line => line == "\"Language\"=\"409\""));
     }
 
     [Fact]

@@ -77,7 +77,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             };
 
             // Load saved credentials (generic + Azure legacy compat)
-            setting.ApiKey = RegistryService.GetString($"{Cap(def.Id)}VoiceKey") ??
+            setting.ApiKey = RegistryService.GetString(RegistryService.VoiceKeyName(def.Id)) ??
                 (def.Id == "azure" ? RegistryService.GetString("AzureVoiceKey") : null) ?? "";
             setting.Region = RegistryService.GetString($"{Cap(def.Id)}VoiceRegion") ??
                 (def.Id == "azure" ? RegistryService.GetString("AzureVoiceRegion") : null) ?? "";
@@ -93,13 +93,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
                 else if (e.PropertyName == nameof(CloudEngineSetting.ApiKey))
                 {
-                    RegistryService.SetString($"{Cap(eng.Id)}VoiceKey", eng.ApiKey ?? "");
+                    RegistryService.SetString(RegistryService.VoiceKeyName(eng.Id), eng.ApiKey ?? "");
                     if (eng.Id == "azure") RegistryService.SetString("AzureVoiceKey", eng.ApiKey ?? "");
+                    Voices?.MarkStale(); // other voices may be listable now — or not any more
                 }
                 else if (e.PropertyName == nameof(CloudEngineSetting.Region))
                 {
                     RegistryService.SetString($"{Cap(eng.Id)}VoiceRegion", eng.Region ?? "");
                     if (eng.Id == "azure") RegistryService.SetString("AzureVoiceRegion", eng.Region ?? "");
+                    Voices?.MarkStale();
                 }
             };
             setting.PropertyChanged += handler;
@@ -113,14 +115,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         // Read the local engines once: the catalogued ones come from the
         // runtime's model catalogue, which this constructor and the Engines
-        // tab both need.
-        var localEngines = EngineDefinition.AvailableLocalEngines();
+        // tab both need. What could not be read is text the Engines tab shows.
+        var localCatalog = EngineDefinition.AvailableLocalEngines();
 
         // Optional credentials of the engines the runtime catalogues itself:
         // a token that unlocks their gated models. The engine works without
         // it (Phonon's English model needs none), so it is never "needed" —
         // only offered. Kept under "<Engine>VoiceKey" like the other keys.
-        foreach (var local in localEngines.Where(engine => engine.HasGatedModels))
+        foreach (var local in localCatalog.Engines.Where(engine => engine.HasGatedModels))
         {
             var engineId = local.EngineId;
             var setting = new CloudEngineSetting
@@ -128,12 +130,16 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 Id = engineId,
                 DisplayName = local.DisplayName,
                 Enabled = true, // the engine's own selection is kept in DisabledLocalCatalogEngines
-                ApiKey = RegistryService.GetString($"{Cap(engineId)}VoiceKey") ?? "",
+                ApiKey = RegistryService.GetString(RegistryService.VoiceKeyName(engineId)) ?? "",
             };
             PropertyChangedEventHandler handler = (s, e) =>
             {
-                if (e.PropertyName == nameof(CloudEngineSetting.ApiKey))
-                    RegistryService.SetString($"{Cap(engineId)}VoiceKey", ((CloudEngineSetting)s!).ApiKey ?? "");
+                if (e.PropertyName != nameof(CloudEngineSetting.ApiKey)) return;
+                RegistryService.SetString(RegistryService.VoiceKeyName(engineId), ((CloudEngineSetting)s!).ApiKey ?? "");
+                // With a token the engine's gated voices become listable —
+                // without one they stop being. The Voices tab reloads for it;
+                // a tab already loaded would otherwise keep the old list.
+                Voices?.MarkStale();
             };
             setting.PropertyChanged += handler;
             _eventSubscriptions.Add(Disposable.Create(() => setting.PropertyChanged -= handler));
@@ -141,7 +147,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
 
         // Build the tab view models once the engine settings exist
-        Engines = new EnginesViewModel(this, localEngines);
+        Engines = new EnginesViewModel(this, localCatalog);
         Credentials = new CredentialsViewModel(this);
         Voices = new VoicesViewModel(this);
         OnEngineSelectionChanged();

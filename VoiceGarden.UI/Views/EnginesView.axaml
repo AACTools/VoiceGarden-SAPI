@@ -86,7 +86,7 @@
                                                 ToolTip.Tip="{lang:Localize BadgeCredsNeeded}">
                                             <TextBlock Text="{lang:Localize BadgeCredsNeeded}"/>
                                         </Border>
-                                        <Border Classes="Badge" Background="#64748B" IsVisible="{Binding !NeedsCredentials}"
+                                        <Border Classes="Badge" Background="#64748B" IsVisible="{Binding ShowsNoCredsBadge}"
                                                 ToolTip.Tip="{lang:Localize BadgeNoCreds}">
                                             <TextBlock Text="{lang:Localize BadgeNoCreds}"/>
                                         </Border>

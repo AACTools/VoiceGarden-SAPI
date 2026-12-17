@@ -93,12 +93,23 @@ public static partial class LocalEngineService
         /// <summary>Where the wrapper keeps this engine's models (wrapper-catalogued engines only).</summary>
         public string ModelsDir { get; init; } = "";
 
-        /// <summary>How many of the engine's catalogue models are gated, counted whether or not they are listed in <see cref="Models"/>.</summary>
+        /// <summary>
+        /// How many of the engine's catalogue models are gated and not
+        /// installed yet — the ones a token would unlock — whether or not
+        /// they are listed in <see cref="Models"/>.
+        /// </summary>
         public int GatedModelCount { get; init; }
 
-        public bool IsWrapperManaged => Models.Count > 0;
+        /// <summary>The distinct licences of those gated models, as the runtime names them.</summary>
+        public IReadOnlyList<string> GatedLicenses { get; init; } = Array.Empty<string>();
 
-        /// <summary>The engine has models that need a token the user supplies — so it has an optional credential.</summary>
+        /// <summary>
+        /// The engine came from the runtime's catalogue, so its models are
+        /// the runtime's — also when none is listed yet (all gated, no token).
+        /// </summary>
+        public bool IsWrapperManaged => Models.Count > 0 || GatedModelCount > 0;
+
+        /// <summary>The engine has models a token would unlock — so it has an optional credential.</summary>
         public bool HasGatedModels => GatedModelCount > 0;
 
         /// <summary>Downloads are possible (wrapper catalogue, direct URLs or override env set).</summary>
@@ -531,15 +542,20 @@ public static partial class LocalEngineService
     /// <summary>
     /// SAPI token key for one local voice — used under both token roots, and
     /// by the Voices tab to recognise a voice that is already installed.
-    /// A wrapper-catalogued model with a single voice, or one that is not
-    /// installed yet, owns its model's key, so the key does not change when
-    /// the wrapper first reports the voice's real id.
+    /// A wrapper-catalogued model's first voice owns the model's key, so the
+    /// key does not change when the runtime first reports the voice's real
+    /// id: a voice installed before that (from the model's placeholder row,
+    /// under the model's key) is still recognised. Further voices of the
+    /// model hang off it.
     /// </summary>
     public static string TokenName(LocalEngine engine, EngineVoice voice)
     {
         if (voice.ModelId is not { } modelId) return $"Local-{engine.EngineId}-{voice.Id}";
-        var modelVoices = engine.Voices.Count(v => v.ModelId?.Equals(modelId, StringComparison.OrdinalIgnoreCase) == true);
-        return modelVoices <= 1 || voice.Id.Length == 0
+        var modelVoices = engine.Voices
+            .Where(v => v.ModelId?.Equals(modelId, StringComparison.OrdinalIgnoreCase) == true)
+            .ToList();
+        var ownsModelKey = voice.Id.Length == 0 || modelVoices.FindIndex(v => v.Equals(voice)) <= 0;
+        return ownsModelKey
             ? $"Local-{engine.EngineId}-{modelId}"
             : $"Local-{engine.EngineId}-{modelId}-{voice.Id}";
     }
@@ -561,7 +577,8 @@ public static partial class LocalEngineService
 
     /// <summary>
     /// Promote a voice of an installed engine to HKLM (both token roots).
-    /// Returns false on access denied (elevation needed) or missing files.
+    /// False when the model is not installed, when this process cannot write
+    /// HKLM (it is not elevated), or when the write fails.
     /// </summary>
     public static bool Promote(LocalEngine engine, EngineVoice voice)
     {
@@ -582,27 +599,34 @@ public static partial class LocalEngineService
     /// <summary>
     /// Promote with UAC fallback: direct HKLM write when elevated, else a
     /// generated .reg imported via reg.exe (mirrors the cloud/sherpa paths).
-    /// 0 = ok, -2 = UAC cancelled, -3 = engine not downloaded, other = failure.
+    /// Returns 0 = ok, -2 = UAC cancelled, -3 = model not downloaded, -1 =
+    /// failure — and says why in <paramref name="error"/> when it can.
+    /// Nothing escapes: the caller is the UI's async command.
     /// </summary>
-    public static int PromoteElevated(LocalEngine engine, EngineVoice voice)
+    public static int PromoteElevated(LocalEngine engine, EngineVoice voice, out string? error)
     {
-        if (!IsInstalled(engine, voice)) return -3;
-        if (Promote(engine, voice)) return 0;
+        error = null;
+        if (!IsInstalled(engine, voice))
+        {
+            error = $"{engine.DisplayName}: '{voice.ModelId ?? voice.Id}' is not downloaded.";
+            return -3;
+        }
 
         var (friendly, config, attributes) = BuildTokenValues(engine, voice, engine.InstallDir);
         var tokenName = TokenName(engine, voice);
-
-        var regDir = Path.Combine(
+        var regPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-            "VoiceGardenSAPIAdapter");
-        Directory.CreateDirectory(regDir);
-        var regPath = Path.Combine(regDir, "promote_local_engine.reg");
-        // regedit's own encoding. reg.exe reads a UTF-8 file without a BOM
-        // as ANSI, which garbles any non-ASCII voice name.
-        File.WriteAllLines(regPath, RegFileLines(tokenName, friendly, config, attributes), Encoding.Unicode);
+            "VoiceGardenSAPIAdapter", "promote_local_engine.reg");
 
         try
         {
+            if (Promote(engine, voice)) return 0; // already elevated
+
+            // regedit's own encoding: reg.exe reads a UTF-8 file without a
+            // BOM as ANSI, which garbles any non-ASCII voice name.
+            Directory.CreateDirectory(Path.GetDirectoryName(regPath)!);
+            File.WriteAllLines(regPath, RegFileLines(tokenName, friendly, config, attributes), Encoding.Unicode);
+
             var psi = new System.Diagnostics.ProcessStartInfo("reg.exe", $"import \"{regPath}\"")
             {
                 Verb = "runas",
@@ -616,16 +640,17 @@ public static partial class LocalEngineService
             // reg.exe reads it. A timed-out wait threw from ExitCode and
             // removed the file under the open prompt.
             p?.WaitForExit();
-            return p?.ExitCode ?? -1;
+            var rc = p?.ExitCode ?? -1;
+            if (rc != 0) error = $"reg.exe import ended with exit code {rc}.";
+            return rc;
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
             return -2; // UAC cancelled
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // A failed install is reported as one. It must not escape into the
-            // UI's async command, which has nothing to catch it.
+            error = ex.Message;
             return -1;
         }
         finally
@@ -713,8 +738,12 @@ public static partial class LocalEngineService
 
         using var attrs = token.CreateSubKey("Attributes");
         foreach (var (key, value) in attributes) attrs.SetValue(key, value, RegistryValueKind.String);
-        // SAPI Language attribute = hex lang id; resolve via the shared helper
-        if (SapiLanguage.TryResolve(attributes.GetValueOrDefault("Locale", "en-US"), out _, out var langId))
-            attrs.SetValue("Language", langId, RegistryValueKind.String);
+        // SAPI Language attribute = hex lang id, as the .reg path writes it
+        // too (the adapter refuses a voice whose Language attribute is
+        // missing); a locale the table does not know is filed as en-US.
+        var languageId = SapiLanguage.TryResolve(attributes.GetValueOrDefault("Locale", "en-US"), out _, out var langId)
+            ? langId
+            : SapiLanguage.EnUsLangId;
+        attrs.SetValue("Language", languageId, RegistryValueKind.String);
     }
 }

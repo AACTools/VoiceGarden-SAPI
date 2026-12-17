@@ -85,8 +85,34 @@ public partial class VoiceEntry : ObservableObject
     public string QuantizationBadge =>
         !string.IsNullOrEmpty(Quantization) && Quantization != "fp32" ? Quantization : "";
 
-    /// <summary>Disambiguates rows that share a display name (e.g. the three Urdu script variants).</summary>
-    public string AutomationLabel => IsLocalGguf ? $"{EngineName}, {Name}" : Id == Name ? Name : $"{Name} ({Id})";
+    /// <summary>
+    /// Disambiguates rows that share a display name (e.g. the three Urdu
+    /// script variants) — and, for a local voice, is all a screen reader gets
+    /// of the row: its check box carries this name in place of the row's
+    /// content, so the badges drawn inside are not read out. What must be
+    /// heard is said here: a licence that forbids commercial use, and a model
+    /// the runtime flags as experimental.
+    /// </summary>
+    public string AutomationLabel
+    {
+        get
+        {
+            if (!IsLocalGguf) return Id == Name ? Name : $"{Name} ({Id})";
+            var label = $"{EngineName}, {Name}";
+            if (LicenseBadge.Length > 0) label += $", {LicenseBadge}";
+            if (ExperimentalBadge.Length > 0) label += $", {ExperimentalBadge}";
+            if (ShowId && IdOrModel.Length > 0) label += $", {IdOrModel}";
+            return label;
+        }
+    }
+
+    partial void OnShowIdChanged(bool value) => OnPropertyChanged(nameof(AutomationLabel));
+
+    /// <summary>
+    /// The voice's own id — or, before its model is installed and the
+    /// runtime has not named its voices yet, the model's id.
+    /// </summary>
+    public string IdOrModel => Id.Length > 0 ? Id : LocalVoice?.ModelId ?? "";
 
     public string GenderLabel => Gender is "Male" or "Female" ? Gender : "";
 
@@ -123,29 +149,36 @@ public partial class VoiceEntry : ObservableObject
                 if (!string.IsNullOrEmpty(cm.MinSherpaOnnxVersion)) parts.Add($"Needs sherpa-onnx {MinVersionText(cm)}+");
                 if (cm.Deprecated == true) parts.Add("Deprecated upstream — inference keeps working");
             }
-            if (LocalVoice?.ModelId is { } localModelId
-                && LocalEngine?.Models.FirstOrDefault(m => m.Id.Equals(localModelId, StringComparison.OrdinalIgnoreCase)) is { License.Length: > 0 } lm)
-                parts.Add($"Licence: {lm.License}");
+            if (LocalCatalogueModel is { } localModel)
+            {
+                if (localModel.Experimental) parts.Add(Loc.GetString("ExperimentalEngine"));
+                if (localModel.License.Length > 0) parts.Add(EngineCatalogItem.LicenceText(localModel.License));
+            }
             return string.Join(" | ", parts);
         }
     }
 
-    /// <summary>The licence of the local model this voice speaks with; empty for other kinds of voice.</summary>
-    private string LocalModelLicense =>
+    /// <summary>The runtime's catalogue entry for the local model this voice speaks with; null for other kinds of voice.</summary>
+    private LocalEngineService.LocalModel? LocalCatalogueModel =>
         LocalVoice?.ModelId is { } id
         && LocalEngine?.Models.FirstOrDefault(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } model
-            ? model.License
-            : "";
+            ? model
+            : null;
 
     /// <summary>"Non-commercial" for a voice whose model's licence forbids commercial use; empty otherwise.</summary>
     public string LicenseBadge =>
-        LocalEngineService.IsNonCommercialLicense(LocalModelLicense) ? Loc.GetString("LicenseNonCommercial") : "";
+        LocalEngineService.IsNonCommercialLicense(LocalCatalogueModel?.License) ? Loc.GetString("LicenseNonCommercial") : "";
 
     /// <summary>The model's licence — with what it means, where that is short to say.</summary>
-    public string LicenseToolTip => LocalModelLicense.Length == 0
-        ? ""
-        : Loc.GetString(LocalEngineService.IsNonCommercialLicense(LocalModelLicense)
-            ? "LicenseNonCommercialTip" : "LicenseTip", LocalModelLicense);
+    public string LicenseToolTip =>
+        LocalCatalogueModel is { License.Length: > 0 } model ? EngineCatalogItem.LicenceText(model.License) : "";
+
+    /// <summary>
+    /// "Experimental" when the runtime flags this voice's model as one it
+    /// does not stand behind; empty otherwise.
+    /// </summary>
+    public string ExperimentalBadge =>
+        LocalCatalogueModel is { Experimental: true } ? Loc.GetString("ExperimentalEngine") : "";
 
     private static string MinVersionText(SherpaModelService.CatalogModel cm) =>
         cm.MinSherpaOnnxVersion ?? "";
@@ -382,7 +415,7 @@ public partial class VoicesViewModel : ObservableObject
     {
         if (!engine.IsWrapperManaged)
         {
-            AddLocalEngineEntries(engine, notes);
+            AddLocalEngineEntries(engine);
             return;
         }
 
@@ -407,11 +440,11 @@ public partial class VoicesViewModel : ObservableObject
 
         var heldBack = LocalEngineService.GatedModelsMissingToken(fresh);
         if (heldBack > 0)
-            notes.Add(Loc.GetString("VoicesGatedModelsNote", engineName, heldBack));
-        AddLocalEngineEntries(fresh, notes);
+            notes.Add(Loc.GetString("VoicesGatedModelsNote", engineName, heldBack) + EngineCatalogItem.LicenceNote(fresh.GatedLicenses));
+        AddLocalEngineEntries(fresh);
     }
 
-    private void AddLocalEngineEntries(LocalEngineService.LocalEngine engine, List<string> notes)
+    private void AddLocalEngineEntries(LocalEngineService.LocalEngine engine)
     {
         var engineName = engine.IsWrapperManaged
             ? engine.DisplayName
@@ -638,7 +671,7 @@ public partial class VoicesViewModel : ObservableObject
                     // One cached context per engine + model: a catalogued
                     // model's context is bound to that model.
                     var previewKey = engine.EngineId + "\n" + (modelId ?? "");
-                    if (_previewEngine != previewKey || _localPreview == null)
+                    if (_previewKey != previewKey || _localPreview == null)
                     {
                         ReleaseLocalPreview();
                         // A catalogued model: the wrapper resolves its files.
@@ -654,7 +687,7 @@ public partial class VoicesViewModel : ObservableObject
                                     // default is 32, which doubles preview generation time.
                                     ["numSteps"] = "16",
                                 });
-                        _previewEngine = previewKey;
+                        _previewKey = previewKey;
                     }
                     if (!string.IsNullOrEmpty(voiceId)) _localPreview.SetVoice(voiceId); // empty = the model's default voice
                     return _localPreview.SynthToBytes("Hello, this is a local voice preview.");
@@ -807,14 +840,18 @@ public partial class VoicesViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// One cached preview context per engine and model (a catalogue model's
+    /// context is bound to that model); <see cref="_previewKey"/> names the pair.
+    /// </summary>
     private RustTtsWrapper.TtsClient? _localPreview;
-    private string? _previewEngine;
+    private string? _previewKey;
 
     private void ReleaseLocalPreview()
     {
         _localPreview?.Dispose();
         _localPreview = null;
-        _previewEngine = null;
+        _previewKey = null;
     }
 
     public async Task ClosePreviewAsync()
@@ -1014,11 +1051,12 @@ public partial class VoicesViewModel : ObservableObject
             var rc = await Task.Run(() => VoicePromotionService.UnpromoteElevated(voice.TokenName));
             // The registry decides whether the voice is gone, not the exit
             // code of the import (a token the import could not touch is
-            // still there, and must still read as installed).
+            // still there, and must still read as installed). The refresh
+            // also drops a clone's row, which has no life without its token;
+            // every other voice keeps its row, ready to install again.
             await RefreshInstalledStatus();
             if (rc == 0 && (!AllVoices.Contains(voice) || !voice.IsInstalled))
             {
-                if (AllVoices.Contains(voice)) AllVoices.Remove(voice); // a clone has no row without its token
                 ApplyFilter();
                 StatusText = Loc.GetString("RemovedVoices", 1);
                 ClearError();
@@ -1162,14 +1200,20 @@ public partial class VoicesViewModel : ObservableObject
         var engine = voice.LocalEngine!;
         var engineVoice = voice.LocalVoice!;
 
-        var rc = await Task.Run(() => LocalEngineService.PromoteElevated(engine, engineVoice));
+        var (rc, error) = await Task.Run(() =>
+        {
+            var code = LocalEngineService.PromoteElevated(engine, engineVoice, out var reason);
+            return (code, reason);
+        });
 
+        // When the install could say why it failed, the user reads that too.
         return rc switch
         {
             0 => (true, ""),
             -2 => (false, Loc.GetString("InstallCancelled")),
             -3 => (false, Loc.GetString("DownloadModelFirst")),
-            _ => (false, Loc.GetString("VoicesPromoteFailed", voice.Name)),
+            _ => (false, Loc.GetString("VoicesPromoteFailed", voice.Name)
+                         + (string.IsNullOrEmpty(error) ? "" : $" — {error}")),
         };
     }
 

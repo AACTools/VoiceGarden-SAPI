@@ -9,13 +9,15 @@ namespace VoiceGarden.UI.Tests;
 public sealed class VoicePromotionServiceTests
 {
     [Fact]
-    public void UnpromoteDoesNotClaimSuccessWhenItCannotWriteHklm()
+    public void UnpromoteClaimsOnlyWhatThisProcessCanDo()
     {
-        if (VoicePromotionService.IsRunningAsAdmin())
-            return; // an elevated host really can write; nothing to assert here
+        // A token that was never promoted: nothing to delete. What matters
+        // is the answer — "removed" only from a process that can write the
+        // token roots. Before the fix a process that could not returned true
+        // as well, and the caller told the user the voice was removed.
+        var canWrite = VoicePromotionService.IsRunningAsAdmin();
+        var removed = VoicePromotionService.Unpromote("VgTest-NeverPromoted-" + Guid.NewGuid().ToString("N"));
 
-        // Before the fix this returned true — and the caller told the user the
-        // voice was removed, without ever starting the elevated import.
-        Assert.False(VoicePromotionService.Unpromote("VgTest-NeverPromoted-" + Guid.NewGuid().ToString("N")));
+        Assert.Equal(canWrite, removed);
     }
 }

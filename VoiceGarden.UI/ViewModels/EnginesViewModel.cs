@@ -20,15 +20,16 @@ public partial class EnginesViewModel : ObservableObject
     private readonly MainViewModel _owner;
     private bool _suppressPersist;
 
-    /// <param name="localEngines">
+    /// <param name="localCatalog">
     /// The local engines, read once before this: the MainViewModel needs them
-    /// too, and reading the runtime's catalogue is not free.
+    /// too, and reading the runtime's catalogue is not free. Whatever could
+    /// not be read is shown on this tab.
     /// </param>
-    public EnginesViewModel(MainViewModel owner, IReadOnlyList<Services.LocalEngineService.LocalEngine> localEngines)
+    public EnginesViewModel(MainViewModel owner, EngineDefinition.LocalEngineCatalog localCatalog)
     {
         _owner = owner;
         showExperimentalEngines = owner.Qwen3LocalEnabled || owner.OmnivoiceLocalEnabled;
-        BuildCatalog(localEngines);
+        BuildCatalog(localCatalog);
     }
 
     /// <summary>
@@ -86,9 +87,9 @@ public partial class EnginesViewModel : ObservableObject
     partial void OnSearchTextChanged(string value) => ApplyFilter();
     partial void OnSelectedCountChanged(int value) => OnPropertyChanged(nameof(SelectedSummary));
 
-    private void BuildCatalog(IReadOnlyList<Services.LocalEngineService.LocalEngine> localEngines)
+    private void BuildCatalog(EngineDefinition.LocalEngineCatalog localCatalog)
     {
-        CatalogueProblems = string.Join("  ·  ", EngineDefinition.LocalEngineProblems);
+        CatalogueProblems = string.Join("  ·  ", localCatalog.Problems);
         // Selection change handlers fire while initial state is applied —
         // the owner has not wired us up yet, so only refresh counts.
         _suppressPersist = true;
@@ -109,7 +110,7 @@ public partial class EnginesViewModel : ObservableObject
 
             // Offline — engines the wrapper catalogues itself (Phonon). Their
             // models are downloaded per voice row in the Voices tab.
-            foreach (var local in localEngines.Where(e => e.IsWrapperManaged))
+            foreach (var local in localCatalog.Engines.Where(e => e.IsWrapperManaged))
             {
                 var item = new EngineCatalogItem
                 {
@@ -136,7 +137,7 @@ public partial class EnginesViewModel : ObservableObject
             // Offline — GGUF engines (Qwen3-TTS local, OmniVoice local).
             // Selected = the engines' voices appear in the Voices tab; the
             // GGUFs themselves are downloaded per voice row there.
-            foreach (var local in localEngines.Where(e => !e.IsWrapperManaged))
+            foreach (var local in localCatalog.Engines.Where(e => !e.IsWrapperManaged))
             {
                 var item = new EngineCatalogItem
                 {
@@ -288,11 +289,15 @@ public partial class EnginesViewModel : ObservableObject
     public List<EngineCatalogItem> SelectedEngines() =>
         AllEngines.Where(e => e.IsSelected).ToList();
 
-    /// <summary>Refresh the "key stored" hint badges from current settings.</summary>
+    /// <summary>
+    /// Refresh the "key saved" hint badges from current settings — for a
+    /// required key and for an optional one alike, so an engine whose token
+    /// is stored does not keep reading "No key".
+    /// </summary>
     public void RefreshKeyHints()
     {
         foreach (var item in AllEngines)
-            item.HasStoredKey = item.CloudSetting?.HasKey ?? false;
+            item.HasStoredKey = item.CloudSetting?.HasKey ?? item.OptionalCredential?.HasKey ?? false;
     }
 
     [RelayCommand]

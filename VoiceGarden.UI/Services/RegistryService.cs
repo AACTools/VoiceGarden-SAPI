@@ -37,6 +37,15 @@ public static class RegistryService
         key?.SetValue(name, value, RegistryValueKind.String);
     }
 
+    /// <summary>
+    /// The value an engine's key is kept under ("OpenaiVoiceKey",
+    /// "PhononVoiceKey") — one spelling for every writer and reader of it,
+    /// so the cloud engines' keys and a catalogued engine's optional token
+    /// cannot be saved under one name and looked up under another.
+    /// </summary>
+    public static string VoiceKeyName(string engineId) =>
+        System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(engineId) + "VoiceKey";
+
     public static int GetDword(string name, int defaultValue = 0)
     {
         using var key = Registry.CurrentUser.OpenSubKey(EnumeratorPath);

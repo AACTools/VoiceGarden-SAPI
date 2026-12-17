@@ -1068,7 +1068,7 @@ public class SherpaModelService
             AppendModelToReg(lines, model);
         }
 
-        File.WriteAllLines(regPath, lines);
+        File.WriteAllLines(regPath, lines, System.Text.Encoding.Unicode); // regedit's own encoding: reg.exe reads BOM-less UTF-8 as ANSI
 
         // Import with reg.exe elevated
         try
@@ -1140,7 +1140,7 @@ public class SherpaModelService
         foreach (var model in models)
             AppendModelToReg(lines, model);
 
-        File.WriteAllLines(regPath, lines);
+        File.WriteAllLines(regPath, lines, System.Text.Encoding.Unicode); // regedit's own encoding: reg.exe reads BOM-less UTF-8 as ANSI
 
         try
         {

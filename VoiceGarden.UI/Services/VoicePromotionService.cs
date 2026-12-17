@@ -220,7 +220,7 @@ public static class VoicePromotionService
         var regDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "VoiceGardenSAPIAdapter");
         Directory.CreateDirectory(regDir);
         var regPath = Path.Combine(regDir, "promote_voice.reg");
-        File.WriteAllLines(regPath, lines);
+        File.WriteAllLines(regPath, lines, System.Text.Encoding.Unicode); // regedit's own encoding: reg.exe reads BOM-less UTF-8 as ANSI
 
         try
         {
@@ -382,7 +382,7 @@ public static class VoicePromotionService
             var regDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "VoiceGardenSAPIAdapter");
             Directory.CreateDirectory(regDir);
             var regPath = Path.Combine(regDir, "unpromote_voice.reg");
-            File.WriteAllLines(regPath, lines);
+            File.WriteAllLines(regPath, lines, System.Text.Encoding.Unicode); // regedit's own encoding: reg.exe reads BOM-less UTF-8 as ANSI
 
             try
             {
@@ -396,13 +396,16 @@ public static class VoicePromotionService
                 var p = Process.Start(psi);
                 p?.WaitForExit(); // as above: no time limit on the UAC prompt
                 var rc = p?.ExitCode ?? -1;
-                TryDelete(regPath);
                 return rc == 0 ? 0 : -1;
             }
             finally
             {
                 TryDelete(regPath);
             }
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return -2; // UAC cancelled — the voice is still installed, by the user's choice
         }
         catch
         {

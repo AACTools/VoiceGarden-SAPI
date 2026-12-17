@@ -78,20 +78,30 @@ public static partial class LocalEngineService
     }
 
     /// <summary>
-    /// Engines the wrapper may catalogue, that VoiceGarden does not manage
-    /// through the wrapper's catalogue. Each is here for a reason of
-    /// VoiceGarden's own, so none of them depends on how the wrapper happens
-    /// to describe the engine today:
+    /// Engines the runtime may list, that VoiceGarden does not offer at all —
+    /// not here, not as cloud engines. floravox: not supported; the adapter
+    /// refuses its tokens by name.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string> UnsupportedEngines =
+        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["floravox"] = "not supported",
+        };
+
+    /// <summary>
+    /// An engine the runtime catalogues, that VoiceGarden manages another
+    /// way and so does not list through the wrapper's catalogue:
     /// sherpaonnx has VoiceGarden's own model catalogue, download folder and
     /// Voices flow (SherpaModelService) — a second listing of it here would
-    /// promote voices that do not point at VoiceGarden's model folder;
-    /// floravox is not supported: the adapter refuses its tokens by name.
+    /// promote voices that do not point at VoiceGarden's model folder.
     /// </summary>
-    private static readonly HashSet<string> NotCataloguedHere = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly HashSet<string> ManagedElsewhere = new(StringComparer.OrdinalIgnoreCase)
     {
         "sherpaonnx",
-        "floravox",
     };
+
+    /// <summary>True for an engine VoiceGarden does not offer (see <see cref="UnsupportedEngines"/>).</summary>
+    public static bool IsUnsupported(string engineId) => UnsupportedEngines.ContainsKey(engineId);
 
     /// <summary>Engine name without the wrapper's parenthetical tagline: "Phonon TTS (tiny, streaming-first, on-device)" → "Phonon TTS".</summary>
     public static string ShortEngineName(string? wrapperName)
@@ -171,14 +181,16 @@ public static partial class LocalEngineService
     /// </summary>
     public static LocalEngine? FromWrapper(string engineId, bool includeGated = false)
     {
-        if (Find(engineId) != null || NotCataloguedHere.Contains(engineId)) return null;
+        if (Find(engineId) != null || ManagedElsewhere.Contains(engineId) || IsUnsupported(engineId)) return null;
         if (!WrapperSetups.Value.TryGetValue(engineId, out var setup)) return null;
         if (setup.Capabilities.RequiresInternet || !setup.NeedsCredentials) return null;
 
         var catalogue = TtsClient.GetLocalModels(engineId).Select(ToLocalModel).ToList();
         var offered = catalogue.Where(model => IsOffered(model, includeGated)).ToList();
-        var gatedCount = catalogue.Count(model => model.Gated);
-        if (offered.Count == 0 && gatedCount == 0) return null;
+
+        // What a token would unlock: the gated models the user does not have yet.
+        var locked = catalogue.Where(model => model.Gated && !model.Installed).ToList();
+        if (offered.Count == 0 && locked.Count == 0) return null;
 
         // The slower half of the read (the wrapper looks at every installed
         // model of every engine), so only once there is something to show.
@@ -201,7 +213,9 @@ public static partial class LocalEngineService
         {
             Models = offered,
             ModelsDir = modelsDir,
-            GatedModelCount = gatedCount,
+            GatedModelCount = locked.Count,
+            GatedLicenses = locked.Select(model => model.License).Where(license => license.Length > 0)
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         };
     }
 
@@ -226,7 +240,7 @@ public static partial class LocalEngineService
     /// </summary>
     public static string? GatedModelsToken(string engineId)
     {
-        var stored = RegistryService.GetString($"{Cap(engineId)}VoiceKey");
+        var stored = RegistryService.GetString(RegistryService.VoiceKeyName(engineId));
         if (!string.IsNullOrWhiteSpace(stored)) return stored;
         var fromEnvironment = Environment.GetEnvironmentVariable(HuggingFaceToken.EnvironmentVariable);
         return string.IsNullOrWhiteSpace(fromEnvironment) ? null : fromEnvironment;
@@ -234,17 +248,22 @@ public static partial class LocalEngineService
 
     /// <summary>The engine has gated models and the user has supplied a token for them.</summary>
     public static bool HasGatedModelsAccess(LocalEngine engine) =>
-        engine.GatedModelCount > 0 && !string.IsNullOrWhiteSpace(GatedModelsToken(engine.EngineId));
+        HasGatedModelsAccess(engine, GatedModelsToken(engine.EngineId));
+
+    /// <summary>The same, with the token already looked up — so the rule can be tested without one.</summary>
+    public static bool HasGatedModelsAccess(LocalEngine engine, string? token) =>
+        engine.GatedModelCount > 0 && !string.IsNullOrWhiteSpace(token);
 
     /// <summary>
-    /// How many of the engine's models are held back for want of a token —
-    /// 0 when the user has supplied one, or the engine has none gated.
+    /// How many of the engine's voices are held back for want of a token —
+    /// 0 when the user has supplied one, or has every gated model already.
     /// </summary>
     public static int GatedModelsMissingToken(LocalEngine engine) =>
-        engine.HasGatedModels && !HasGatedModelsAccess(engine) ? engine.GatedModelCount : 0;
+        GatedModelsMissingToken(engine, GatedModelsToken(engine.EngineId));
 
-    private static string Cap(string engineId) =>
-        System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(engineId);
+    /// <summary>The same, with the token already looked up.</summary>
+    public static int GatedModelsMissingToken(LocalEngine engine, string? token) =>
+        HasGatedModelsAccess(engine, token) ? 0 : engine.GatedModelCount;
 
     /// <summary>
     /// Install one model through the wrapper's catalogue (download + verify).

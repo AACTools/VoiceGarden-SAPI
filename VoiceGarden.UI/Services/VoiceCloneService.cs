@@ -336,7 +336,7 @@ public static partial class VoiceCloneService
             "VoiceGardenSAPIAdapter");
         Directory.CreateDirectory(regDir);
         var regPath = Path.Combine(regDir, "promote_clone.reg");
-        File.WriteAllLines(regPath, lines);
+        File.WriteAllLines(regPath, lines, System.Text.Encoding.Unicode); // regedit's own encoding: reg.exe reads BOM-less UTF-8 as ANSI
 
         try
         {
