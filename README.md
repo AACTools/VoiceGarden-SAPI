@@ -66,7 +66,7 @@ wait. In scripts, pipe the output or use `voicegarden`, so the exit code is the 
 
 Installing a voice writes a `Local-phonon-<model>` SAPI token carrying `EngineType`, `ModelId`, the model's sample rate and — once the model is installed — the voice id. Never a path, never a token. The adapter opens it with the runtime's `tts_create_for_model`, so the runtime resolves the model's files. A token that does carry other credentials (a `Key`, a model path) is opened with those, whatever else it names.
 
-Known limits of Phonon voices, all in the runtime: word events arrive together at the end of the sentence rather than as each word is spoken ([#198](https://github.com/AACTools/rust-tts-wrapper/issues/198)); rate and pitch are ignored — the engine declares no support for them, so an app's speed slider changes nothing (volume works); and the voices get no en-US/Arabic alias tokens. The Voices tab's tooltip says so per voice.
+Known limits of Phonon voices, all in the runtime: word events arrive together at the end of the sentence rather than as each word is spoken ([#198](https://github.com/AACTools/rust-tts-wrapper/issues/198)); rate and pitch are ignored — the engine declares no support for them, so an app's speed slider changes nothing; and the voices get no en-US/Arabic alias tokens. The Voices tab's tooltip says so per voice. One limit is in the adapter rather than the runtime, and is so for every VoiceGarden voice: the volume set in Windows or in an app is not passed on, so voices speak at full volume whatever the setting. It is fixed in the pipelined-synthesis branch.
 
 ### Local GGUF engines (Qwen3-TTS, OmniVoice)
 
