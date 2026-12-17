@@ -17,7 +17,7 @@ Powered by [rust-tts-wrapper](https://github.com/AACTools/rust-tts-wrapper) for 
 | **Cloud TTS** | OpenAI, Google Cloud, AWS Polly, ElevenLabs, Cartesia, Deepgram | Yes |
 | **More cloud** | Watson, PlayHT, Wit.ai, Gemini, Qwen (Alibaba Cloud), Hume AI, xAI Grok, Fish Audio, Mistral, Murf, Unreal Speech, Resemble, Uplift AI, Models Lab | Yes |
 
-All engines support **word boundary events** for word highlighting in AAC software (Azure/Google report real timings, the rest audio-scaled estimates). SSML bookmarks from cloud engines fire as real `SPEI_TTSBOOKMARK` events.
+All engines support **word boundary events** for word highlighting in AAC software (Azure/Google report real timings, the rest audio-scaled estimates). SSML bookmarks from cloud engines fire as real `SPEI_TTSBOOKMARK` events. One exception: the runtime reports a Phonon sentence's words only once the sentence's audio is complete, so for Phonon voices the word events arrive together at the end instead of as each word is spoken.
 
 ## Quick Start
 
@@ -61,9 +61,9 @@ wait. In scripts, pipe the output or use `voicegarden`, so the exit code is the 
 
 `localengines` manages the offline engines the speech runtime catalogues itself (rust-tts-wrapper 1.21+):
 - **phonon** — Phonon 31m (English), Apache-2.0, 65 MB. The runtime downloads, verifies and keeps the model in `%USERPROFILE%\.rust-tts-wrapper\phonon`; VoiceGarden lists no files or URLs of its own for it, so a model the runtime adds later appears without an app update
-- The 40m models for 15 more languages are not offered: the runtime flags them experimental, and they are CC-BY-NC (no commercial use)
+- **15 more languages (Phonon 40m)** are gated on Hugging Face and are CC-BY-NC 4.0 (non-commercial). They are listed once a Hugging Face token is entered for Phonon on the Credentials tab — an optional credential, the English model needs none — or `HF_TOKEN` is set in the environment. The runtime reads the token from the process environment, so VoiceGarden lends it the stored one for the download only. The Hugging Face account must also have accepted each model's terms on its page; if it has not, the download stops with the runtime's message
 
-Installing a voice writes a `Local-phonon-<model>` SAPI token that carries only `EngineType` and `ModelId`. The adapter opens it with the runtime's `tts_create_for_model`, so the runtime resolves the model's files.
+Installing a voice writes a `Local-phonon-<model>` SAPI token carrying `EngineType`, `ModelId`, the model's sample rate and — once the model is installed — the voice id. Never a path, never a token. The adapter opens it with the runtime's `tts_create_for_model`, so the runtime resolves the model's files. A token that does carry other credentials (a `Key`, a model path) is opened with those, whatever else it names.
 
 ### Local GGUF engines (Qwen3-TTS, OmniVoice)
 
