@@ -232,7 +232,10 @@ public static class VoicePromotionService
                 CreateNoWindow = true,
             };
             var p = Process.Start(psi);
-            p?.WaitForExit(15000);
+            // No time limit: the user answers the UAC prompt in their own time,
+            // and the .reg file must still exist when reg.exe reads it. A
+            // timed-out wait threw from ExitCode under the open prompt.
+            p?.WaitForExit();
             var rc = p?.ExitCode ?? -1;
             TryDelete(regPath);
             return rc;
@@ -304,6 +307,12 @@ public static class VoicePromotionService
     /// </summary>
     public static bool Unpromote(string tokenName)
     {
+        // DeleteSubKeyTree(.., throwOnMissingSubKey: false) also returns
+        // silently when the parent cannot be opened for writing — i.e. when
+        // the process is not elevated. That read as success, so the caller
+        // announced a removal that never happened and skipped the elevated
+        // import. Say so instead.
+        if (!CanWriteTokenRoots()) return false;
         try
         {
             foreach (var name in TokenNameFamily(tokenName))
@@ -314,6 +323,24 @@ public static class VoicePromotionService
             return true;
         }
         catch
+        {
+            return false;
+        }
+    }
+
+    private static bool CanWriteTokenRoots()
+    {
+        try
+        {
+            using var sapi = Registry.LocalMachine.OpenSubKey(SapiTokensRoot, writable: true);
+            using var oneCore = Registry.LocalMachine.OpenSubKey(OneCoreTokensRoot, writable: true);
+            return sapi != null && oneCore != null;
+        }
+        catch (System.Security.SecurityException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
         {
             return false;
         }
@@ -357,7 +384,7 @@ public static class VoicePromotionService
                     CreateNoWindow = true,
                 };
                 var p = Process.Start(psi);
-                p?.WaitForExit(15000);
+                p?.WaitForExit(); // as above: no time limit on the UAC prompt
                 var rc = p?.ExitCode ?? -1;
                 TryDelete(regPath);
                 return rc == 0 ? 0 : -1;
