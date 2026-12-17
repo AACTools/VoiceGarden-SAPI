@@ -51,6 +51,11 @@ jobs:
       with:
         dotnet-version: '8.0.x'
 
+    # The unit tests (token values, the token loan, install/uninstall rules).
+    # They never reached CI before this step.
+    - name: Test (VoiceGarden.UI.Tests)
+      run: dotnet test VoiceGarden.UI.Tests\VoiceGarden.UI.Tests.csproj -c Release --nologo
+
     - name: Publish VoiceGarden.UI (self-contained, x64)
       run: |
         dotnet publish VoiceGarden.UI\VoiceGarden.UI.csproj -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:PublishReadyToRun=false -o ${{github.workspace}}\ui-publish
