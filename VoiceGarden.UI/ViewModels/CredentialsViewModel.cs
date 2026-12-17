@@ -195,7 +195,9 @@ public partial class CredentialsViewModel : ObservableObject
 
         StatusText = Forms.Count == 0
             ? Loc.GetString("CredentialsNoneNeeded")
-            : Loc.GetString("CredentialsIntro");
+            : Forms.All(f => f.IsOptional)
+                ? Loc.GetString("CredentialsIntroOptional")
+                : Loc.GetString("CredentialsIntro");
     }
 
     private void AddForm(CloudEngineSetting setting, EngineCatalogItem? optionalItem, List<CredentialsForm> existing)

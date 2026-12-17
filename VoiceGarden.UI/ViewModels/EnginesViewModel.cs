@@ -277,6 +277,27 @@ public partial class EnginesViewModel : ObservableObject
         SelectedCount = AllEngines.Count(e => e.IsSelected);
     }
 
+    /// <summary>
+    /// Take a newer reading of a catalogued engine. The Voices tab re-reads
+    /// the runtime whenever it loads; with a token the engine has more
+    /// voices, and without one fewer. The row keeps the reading, so this
+    /// tab's languages and the Credentials tab's note follow.
+    /// </summary>
+    public void RefreshCatalogueEngine(Services.LocalEngineService.LocalEngine fresh)
+    {
+        var item = AllEngines.FirstOrDefault(e => e.Kind == EngineKind.LocalCatalog
+            && e.Id.Equals(fresh.EngineId, StringComparison.OrdinalIgnoreCase));
+        if (item == null) return;
+
+        item.LocalEngine = fresh;
+        item.Languages.Clear();
+        item.BuildSearchTokens();
+        UpdateEngineLanguages(fresh.EngineId,
+            fresh.Voices.Select(v => EngineCatalogItem.LanguageDisplayName(v.Bcp47)).Distinct(),
+            fresh.Voices.Select(v => v.Bcp47).Distinct());
+        _owner.Credentials?.Refresh(); // the optional credential's note says how many voices a token unlocks
+    }
+
     /// <summary>Selected engines that need credentials (drives the Credentials tab state).</summary>
     public List<EngineCatalogItem> SelectedCredsEngines() =>
         AllEngines.Where(e => e.IsSelected && e.NeedsCredentials).ToList();

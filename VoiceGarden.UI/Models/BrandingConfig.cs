@@ -55,19 +55,19 @@ public class EngineDefinition
     /// Every local engine this runtime can use: the hand-maintained GGUF
     /// catalog where the wrapper has the engine compiled in, plus the engines
     /// the wrapper catalogues itself — read from its model catalogue, so a
-    /// new one needs no change here. Gated models (a token the user supplies)
-    /// are listed only with <paramref name="includeGated"/>. Whatever could
-    /// not be read comes back as text for the app to show, not as an engine
-    /// that quietly went missing.
+    /// new one needs no change here. (Their gated models are listed by the
+    /// Voices tab once a token is at hand; this is the tab-wide reading.)
+    /// Whatever could not be read comes back as text for the app to show,
+    /// not as an engine that quietly went missing.
     /// </summary>
-    public static LocalEngineCatalog AvailableLocalEngines(bool includeGated = false)
+    public static LocalEngineCatalog AvailableLocalEngines()
     {
         // Read first: it is what sets EngineDiscoveryProblem when it fails.
         var runtimeEngines = RuntimeEngines.Value;
 
         var problems = new List<string>();
         if (EngineDiscoveryProblem.Length > 0)
-            problems.Add(Localization.Loc.GetString("EngineSetupsUnavailable", EngineDiscoveryProblem));
+            problems.Add(Localization.Loc.GetString("EngineListUnavailable", EngineDiscoveryProblem));
 
         var ids = runtimeEngines.Select(engine => engine.Id ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
         var engines = Services.LocalEngineService.Catalog
@@ -86,7 +86,7 @@ public class EngineDefinition
             {
                 try
                 {
-                    if (Services.LocalEngineService.FromWrapper(id, includeGated) is { } wrapperEngine)
+                    if (Services.LocalEngineService.FromWrapper(id) is { } wrapperEngine)
                         engines.Add(wrapperEngine);
                 }
                 catch (Exception ex)

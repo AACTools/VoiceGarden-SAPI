@@ -154,7 +154,25 @@ public partial class VoiceEntry : ObservableObject
                 if (localModel.Experimental) parts.Add(Loc.GetString("ExperimentalEngine"));
                 if (localModel.License.Length > 0) parts.Add(EngineCatalogItem.LicenceText(localModel.License));
             }
+            if (FixedProsodyText.Length > 0) parts.Add(FixedProsodyText);
             return string.Join(" | ", parts);
+        }
+    }
+
+    /// <summary>
+    /// What an app's rate and pitch sliders cannot change for this voice, as
+    /// the runtime says of its engine — "Speed cannot be changed"; empty when
+    /// both work, or for voices of engines the runtime does not describe.
+    /// </summary>
+    public string FixedProsodyText
+    {
+        get
+        {
+            if (LocalEngine is not { } engine || engine.EngineId.Length == 0) return "";
+            var fixedParts = new List<string>();
+            if (!engine.SupportsRate) fixedParts.Add(Loc.GetString("RateNotAdjustable"));
+            if (!engine.SupportsPitch) fixedParts.Add(Loc.GetString("PitchNotAdjustable"));
+            return string.Join(", ", fixedParts);
         }
     }
 
@@ -444,6 +462,9 @@ public partial class VoicesViewModel : ObservableObject
         if (heldBack > 0)
             // Information, not an error: a voice the user could have with a token.
             notes.Info(Loc.GetString("VoicesGatedModelsNote", engineName, heldBack) + EngineCatalogItem.LicenceNote(fresh.GatedLicenses));
+        // This reading is newer than the Engines tab's: its languages and the
+        // Credentials tab's note follow it.
+        _owner.Engines.RefreshCatalogueEngine(fresh);
         AddLocalEngineEntries(fresh);
     }
 
@@ -1095,7 +1116,9 @@ public partial class VoicesViewModel : ObservableObject
             foreach (var voice in selected)
             {
                 var rc = await Task.Run(() => VoicePromotionService.UnpromoteElevated(voice.TokenName));
-                if (rc == -2) cancelled++;
+                // One prompt per voice; a decline ends the batch rather than
+                // asking again for each voice left.
+                if (rc == -2) { cancelled++; break; }
             }
 
             // Recompute from the registry rather than trusting per-call
@@ -1305,7 +1328,7 @@ public partial class VoicesViewModel : ObservableObject
         {
             query = query.Where(v =>
                 v.Name.Contains(search, StringComparison.OrdinalIgnoreCase) ||
-                v.Id.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                v.IdOrModel.Contains(search, StringComparison.OrdinalIgnoreCase) || // a catalogue voice's model id before its own is known
                 v.Language.Contains(search, StringComparison.OrdinalIgnoreCase) ||
                 v.EngineName.Contains(search, StringComparison.OrdinalIgnoreCase));
         }

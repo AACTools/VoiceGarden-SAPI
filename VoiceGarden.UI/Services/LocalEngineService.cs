@@ -111,6 +111,17 @@ public static partial class LocalEngineService
         public IReadOnlyList<string> GatedLicenses { get; init; } = Array.Empty<string>();
 
         /// <summary>
+        /// Whether the runtime changes this engine's speed when asked (engine
+        /// setup capabilities.supportsRate). Where it does not, the rate an
+        /// app asks SAPI for changes nothing — a SAPI app's speed slider does
+        /// nothing for such a voice.
+        /// </summary>
+        public bool SupportsRate { get; init; } = true;
+
+        /// <summary>The same for pitch (capabilities.supportsPitch).</summary>
+        public bool SupportsPitch { get; init; } = true;
+
+        /// <summary>
         /// The engine came from the runtime's catalogue, so its models are
         /// the runtime's — also when none is listed yet (all gated, no token).
         /// </summary>
@@ -305,12 +316,12 @@ public static partial class LocalEngineService
     {
         if (engine.IsWrapperManaged)
         {
-            // Nothing for VoiceGarden to fetch: the wrapper downloads and
-            // verifies each model through its own catalogue.
-            foreach (var model in engine.Models.Where(m => !m.Installed))
-                await DownloadModelAsync(engine, model, progress, gatedToken: GatedModelsToken(engine.EngineId));
-            progress?.Report((100, "Done"));
-            return;
+            // This is the hand-downloaded engines' one-shot download. A
+            // catalogued engine is downloaded a model at a time, by name
+            // (DownloadModelAsync) — never in bulk, since some of its models
+            // are gated.
+            throw new InvalidOperationException(
+                $"{engine.DisplayName}: its models are downloaded one at a time — call {nameof(DownloadModelAsync)} with the model.");
         }
 
         if (!engine.Downloadable)

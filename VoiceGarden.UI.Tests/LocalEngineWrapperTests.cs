@@ -18,9 +18,9 @@ public sealed class LocalEngineWrapperTests
         string license = "Apache-2.0", bool gated = false) => new(
         id, $"Phonon 31m ({id})", "en", 24000, 65.05, license, experimental) { Installed = installed, Gated = gated };
 
-    // What the runtime reports for the 40m checkpoints: blocked, reason "gated:no-token".
+    // What the runtime reports for a 40m checkpoint: blocked, gated and experimental.
     private static LocalModel Gated40m(string id = "phonon-40m-de", bool installed = false) =>
-        Model(id, installed: installed, experimental: true, license: "CC-BY-NC-4.0", gated: true);
+        Model(id, installed: installed, experimental: true, license: "CC-BY-NC-4.0", gated: true) with { Blocked = true };
 
     private static LocalEngine Engine(params LocalModel[] models) => new(
         "phonon", "Phonon TTS", "Phonon TTS", Array.Empty<string>(), "", null,

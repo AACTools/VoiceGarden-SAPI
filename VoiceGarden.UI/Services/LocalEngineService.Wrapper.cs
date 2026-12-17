@@ -82,11 +82,10 @@ public static partial class LocalEngineService
     /// not here, not as cloud engines. floravox: not supported; the adapter
     /// refuses its tokens by name.
     /// </summary>
-    public static readonly IReadOnlyDictionary<string, string> UnsupportedEngines =
-        new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["floravox"] = "not supported",
-        };
+    public static readonly HashSet<string> UnsupportedEngines = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "floravox",
+    };
 
     /// <summary>
     /// An engine the runtime catalogues, that VoiceGarden manages another
@@ -101,7 +100,7 @@ public static partial class LocalEngineService
     };
 
     /// <summary>True for an engine VoiceGarden does not offer (see <see cref="UnsupportedEngines"/>).</summary>
-    public static bool IsUnsupported(string engineId) => UnsupportedEngines.ContainsKey(engineId);
+    public static bool IsUnsupported(string engineId) => UnsupportedEngines.Contains(engineId);
 
     /// <summary>Engine name without the wrapper's parenthetical tagline: "Phonon TTS (tiny, streaming-first, on-device)" → "Phonon TTS".</summary>
     public static string ShortEngineName(string? wrapperName)
@@ -219,6 +218,8 @@ public static partial class LocalEngineService
             GatedModelCount = locked.Count,
             GatedLicenses = locked.Select(model => model.License).Where(license => license.Length > 0)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+            SupportsRate = setup.Capabilities.SupportsRate,
+            SupportsPitch = setup.Capabilities.SupportsPitch,
         };
     }
 

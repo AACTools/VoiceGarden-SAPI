@@ -149,6 +149,21 @@
   <data name="VerifyHuggingFaceTokenOf" xml:space="preserve">
     <value>Verify the {0} Hugging Face token</value>
   </data>
+  <data name="CredentialsIntroOptional" xml:space="preserve">
+    <value>No selected engine needs a key. The token below is optional: it unlocks more voices of its engine. Values are saved on this computer only.</value>
+  </data>
+  <data name="RateNotAdjustable" xml:space="preserve">
+    <value>Speed cannot be changed</value>
+  </data>
+  <data name="PitchNotAdjustable" xml:space="preserve">
+    <value>Pitch cannot be changed</value>
+  </data>
+  <data name="EngineSetupsUnavailable" xml:space="preserve">
+    <value>The speech runtime could not say which engines work without internet, so its offline engines are not listed - {0}</value>
+  </data>
+  <data name="EngineListUnavailable" xml:space="preserve">
+    <value>The speech runtime's engine list could not be read, so its offline engines are not listed and its cloud engines come from a built-in list - {0}</value>
+  </data>
   <data name="Installed" xml:space="preserve">
     <value>Installed</value>
   </data>
@@ -498,9 +513,6 @@
   </data>
   <data name="LicenseTip" xml:space="preserve">
     <value>Licence: {0}</value>
-  </data>
-  <data name="EngineSetupsUnavailable" xml:space="preserve">
-    <value>The speech runtime's engine list could not be read, so its offline engines are not listed and its cloud engines come from a built-in list - {0}</value>
   </data>
   <data name="LocalEngineCatalogueFailed" xml:space="preserve">
     <value>{0}: its voices could not be read from the speech runtime - {1}</value>

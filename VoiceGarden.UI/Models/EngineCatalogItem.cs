@@ -21,9 +21,9 @@ public enum EngineKind
 }
 
 /// <summary>
-/// One selectable row in the "Voice Engines" tab. Wraps either a
-/// CloudEngineSetting (credentialed cloud engines) or one of the two
-/// no-credentials engines (SherpaOnnx offline, Edge).
+/// One selectable row in the "Voice Engines" tab: a credentialed cloud
+/// engine, one of the no-credentials engines (SherpaOnnx offline, Edge), or
+/// a local engine the runtime catalogues itself.
 /// </summary>
 public partial class EngineCatalogItem : ObservableObject
 {
@@ -36,18 +36,22 @@ public partial class EngineCatalogItem : ObservableObject
     public bool IsExperimental => Kind == EngineKind.LocalGguf;
     public bool NeedsCredentials => Kind == EngineKind.CloudCreds;
 
-    /// <summary>Underlying persistent setting for credentialed engines; null for Sherpa/Edge.</summary>
+    /// <summary>Underlying persistent setting for credentialed engines; null for the others.</summary>
     public CloudEngineSetting? CloudSetting { get; init; }
 
     /// <summary>
     /// A credential the engine works without but that unlocks more of it
     /// (Phonon's Hugging Face token for its gated models). Null when the
-    /// engine has none, or the user has not selected it.
+    /// engine has none.
     /// </summary>
     public CloudEngineSetting? OptionalCredential { get; init; }
 
-    /// <summary>Catalog entry for LocalGguf engines; null otherwise.</summary>
-    public Services.LocalEngineService.LocalEngine? LocalEngine { get; init; }
+    /// <summary>
+    /// Catalog entry for local engines — the hand-downloaded GGUF ones and
+    /// those the runtime catalogues; null otherwise. For a catalogued engine
+    /// it is replaced as the Voices tab re-reads the runtime.
+    /// </summary>
+    public Services.LocalEngineService.LocalEngine? LocalEngine { get; set; }
 
     /// <summary>True when an API key is stored for this engine.</summary>
     [ObservableProperty] private bool hasStoredKey;

@@ -372,7 +372,7 @@ public static partial class CliDispatcher
                 var heldBack = Services.LocalEngineService.GatedModelsMissingToken(engine);
                 if (heldBack > 0)
                     Console.WriteLine($"    {heldBack} gated model(s) not listed: they need a Hugging Face token (Credentials tab in the app, or HF_TOKEN)");
-                Console.WriteLine($"    voices: {string.Join(", ", engine.Voices.Select(v => string.IsNullOrEmpty(v.Id) ? $"{v.ModelId} (default)" : v.Id))}");
+                Console.WriteLine($"    voices: {string.Join(", ", engine.Voices.Select(v => string.IsNullOrEmpty(v.Id) ? $"{v.ModelId} (not installed)" : $"{v.ModelId}:{v.Id}"))}");
                 continue;
             }
 
@@ -384,6 +384,13 @@ public static partial class CliDispatcher
                 Console.WriteLine($"    {(ok ? "[ok] " : "[  ] ")}{f}");
             }
             Console.WriteLine($"    voices: {string.Join(", ", engine.Voices.Select(v => v.Id))}");
+        }
+        if (engines.Count == 0)
+        {
+            Console.Error.WriteLine(problems.Count > 0
+                ? "No local engine could be listed."
+                : "This speech runtime has no local engine this build offers.");
+            return 1;
         }
         // The list is shown, but an engine that could not be read is a failure.
         return problems.Count > 0 ? 1 : 0;
@@ -418,19 +425,21 @@ public static partial class CliDispatcher
         // token. The gated ones — each a model the Hugging Face account must
         // be approved for, under a licence that forbids commercial use — are
         // downloaded only when they are named.
-        IReadOnlyList<Services.LocalEngineService.LocalModel> wanted;
+        List<Services.LocalEngineService.LocalModel> wanted;
         if (args.Length >= 4)
         {
-            wanted = new[]
+            var named = engine.Models.FirstOrDefault(m => m.Id.Equals(args[3], StringComparison.OrdinalIgnoreCase));
+            if (named == null)
             {
-                engine.Models.FirstOrDefault(m => m.Id.Equals(args[3], StringComparison.OrdinalIgnoreCase))
-                    ?? throw new ArgumentException(UnknownModelMessage(engine, args[3], "Unknown model")),
-            };
+                Console.Error.WriteLine("Error: " + UnknownModelMessage(engine, args[3], "Unknown model"));
+                return 1;
+            }
+            wanted = new List<Services.LocalEngineService.LocalModel> { named };
         }
         else
         {
             wanted = engine.Models.Where(m => !m.Gated).ToList();
-            var gated = engine.Models.Where(m => m.Gated).ToList();
+            var gated = engine.Models.Where(m => m.Gated && !m.Installed).ToList();
             if (gated.Count > 0)
                 Console.Error.WriteLine($"{gated.Count} gated model(s) not downloaded — name one to download it: {string.Join(", ", gated.Select(m => m.Id))}. Each needs a Hugging Face token and is not for commercial use.");
         }
@@ -504,7 +513,11 @@ public static partial class CliDispatcher
         }
         if (!Services.LocalEngineService.IsInstalled(engine, voice))
         {
-            Console.Error.WriteLine($"'{voice.ModelId ?? voice.Id}' is not downloaded. Run: localengines download {engine.EngineId}");
+            // A gated model is downloaded only when it is named.
+            var model = engine.Models.FirstOrDefault(m => m.Id.Equals(voice.ModelId, StringComparison.OrdinalIgnoreCase));
+            Console.Error.WriteLine(model?.Gated == true
+                ? $"'{voice.ModelId ?? voice.Id}' is not downloaded. Run: localengines download {engine.EngineId} {voice.ModelId}"
+                : $"'{voice.ModelId ?? voice.Id}' is not downloaded. Run: localengines download {engine.EngineId}");
             return 1;
         }
         if (!Services.LocalEngineService.Promote(engine, voice))
