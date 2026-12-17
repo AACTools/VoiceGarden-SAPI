@@ -15,8 +15,12 @@ namespace VoiceGarden.UI.Tests;
 public sealed class LocalEngineWrapperTests
 {
     private static LocalModel Model(string id = "phonon-31m-en", bool installed = false, bool experimental = false,
-        string license = "Apache-2.0") => new(
-        id, $"Phonon 31m ({id})", "en", 24000, 65.05, license, experimental) { Installed = installed };
+        string license = "Apache-2.0", bool gated = false) => new(
+        id, $"Phonon 31m ({id})", "en", 24000, 65.05, license, experimental) { Installed = installed, Gated = gated };
+
+    // What the runtime reports for the 40m checkpoints: blocked, reason "gated:no-token".
+    private static LocalModel Gated40m(string id = "phonon-40m-de", bool installed = false) =>
+        Model(id, installed: installed, experimental: true, license: "CC-BY-NC-4.0", gated: true);
 
     private static LocalEngine Engine(params LocalModel[] models) => new(
         "phonon", "Phonon TTS", "Phonon TTS", Array.Empty<string>(), "", null,
@@ -29,10 +33,68 @@ public sealed class LocalEngineWrapperTests
     [Fact]
     public void OnlyNonExperimentalModelsAreOffered()
     {
-        // The 40m checkpoints are CC-BY-NC and flagged experimental by the wrapper.
+        // The wrapper flags the models it does not stand behind as experimental.
         Assert.True(LocalEngineService.IsOffered(Model()));
-        Assert.False(LocalEngineService.IsOffered(Model("phonon-40m-ja", experimental: true, license: "CC-BY-NC-4.0")));
+        Assert.False(LocalEngineService.IsOffered(Model("phonon-unvalidated", experimental: true)));
         Assert.False(LocalEngineService.IsOffered(Model("")));
+    }
+
+    [Fact]
+    public void GatedModelsAreOfferedOnlyWithATokenOrOnceInstalled()
+    {
+        // Gated AND experimental (the 40m checkpoints): held back without a token.
+        Assert.False(LocalEngineService.IsOffered(Gated40m()));
+        Assert.True(LocalEngineService.IsOffered(Gated40m(), includeGated: true));
+
+        // A token does not unlock an experimental model that is not gated.
+        Assert.False(LocalEngineService.IsOffered(Model("phonon-unvalidated", experimental: true), includeGated: true));
+
+        // One the user already has stays listed, token or not.
+        Assert.True(LocalEngineService.IsOffered(Gated40m(installed: true)));
+    }
+
+    [Fact]
+    public void AModelTheRuntimeBlocksForAnotherReasonIsNotOffered()
+    {
+        // Not experimental, not gated — but the runtime will not download it
+        // ("blocked:bundle-not-validated"). A Download button could only fail.
+        var blocked = Model("sherpa-unvalidated") with { Blocked = true };
+        Assert.False(LocalEngineService.IsOffered(blocked));
+        Assert.False(LocalEngineService.IsOffered(blocked, includeGated: true));
+        Assert.True(LocalEngineService.IsOffered(blocked with { Installed = true }));
+    }
+
+    [Theory]
+    [InlineData("blocked", "gated:no-token", true)]
+    [InlineData("blocked", "gated", true)]
+    [InlineData("blocked", "bundle-not-validated", false)]   // blocked for another reason
+    [InlineData("needs_download", "gated", false)]
+    [InlineData("ready", "", false)]
+    [InlineData(null, null, false)]
+    public void GatedMeansBlockedForAToken(string? availability, string? reason, bool expected)
+    {
+        Assert.Equal(expected, LocalEngineService.IsGated(availability, reason));
+    }
+
+    [Theory]
+    [InlineData("CC-BY-NC-4.0", true)]
+    [InlineData("CC-BY-NC-SA-4.0", true)]
+    [InlineData("cc-by-nc-4.0", true)]
+    [InlineData("Apache-2.0", false)]
+    [InlineData("CC-BY-4.0", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void NonCommercialIsReadFromTheLicenceIdentifier(string? license, bool expected)
+    {
+        Assert.Equal(expected, LocalEngineService.IsNonCommercialLicense(license));
+    }
+
+    [Fact]
+    public void AnEngineWithGatedModelsHasAnOptionalCredential()
+    {
+        var engine = Engine(Model()) with { GatedModelCount = 15 };
+        Assert.True(engine.HasGatedModels);
+        Assert.False(Engine(Model()).HasGatedModels);
     }
 
     [Theory]
@@ -129,7 +191,7 @@ public sealed class LocalEngineWrapperTests
 
         Assert.Equal("phonon", config["EngineType"]);
         Assert.Equal("phonon-31m-en", config[LocalEngineService.ModelIdName]);
-        Assert.Equal("24000", config[LocalEngineService.SampleRateName]);
+        Assert.Equal("24000", config[SherpaTokenValues.SampleRateName]);
         Assert.False(config.ContainsKey("Voice")); // the model's default voice
         Assert.DoesNotContain(config.Keys, key => key.EndsWith("Path") || key.EndsWith("Dir"));
         Assert.Equal("en-US", attributes["Locale"]);
@@ -195,8 +257,103 @@ public sealed class LocalEngineWrapperTests
         Assert.True(engine.IsWrapperManaged);
         Assert.True(engine.Downloadable);
         Assert.Equal(@"C:\users\me\.rust-tts-wrapper\phonon", engine.InstallDir);
-        Assert.Equal("130 MB", engine.ApproxSizeText);
+        Assert.Empty(engine.ApproxSizeText); // one size per model, shown on each row
         Assert.Empty(engine.FileDownloads());
+    }
+
+    [Fact]
+    public void RegFileInstallsBothRootsWithATypedSampleRateAndEscapedText()
+    {
+        var config = new Dictionary<string, string>
+        {
+            ["EngineType"] = "phonon",
+            ["ModelId"] = "phonon-40m-test",
+            ["SampleRate"] = "24000",
+            ["Note"] = @"C:\a ""b""",
+        };
+        var attributes = new Dictionary<string, string> { ["Name"] = "x", ["Locale"] = "ar" };
+
+        var lines = LocalEngineService.RegFileLines("Local-phonon-phonon-40m-test", "Phonon 40m (\"Arabic\")", config, attributes);
+
+        Assert.Equal("Windows Registry Editor Version 5.00", lines[0]);
+        const string tokenKey = @"[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\Local-phonon-phonon-40m-test]";
+        Assert.Single(lines, line => line == tokenKey);
+        Assert.Contains(lines, line => line == @"[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices\Tokens\Local-phonon-phonon-40m-test]");
+        Assert.Contains(lines, line => line == @"[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech\Voices\Tokens\Local-phonon-phonon-40m-test\VoiceGardenConfig]");
+        Assert.Contains(lines, line => line == @"[HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Speech_OneCore\Voices\Tokens\Local-phonon-phonon-40m-test\Attributes]");
+        // The sample rate is the one DWORD; 24000 = 0x5DC0.
+        Assert.Equal(2, lines.Count(line => line == "\"SampleRate\"=dword:00005DC0"));
+        Assert.Equal(2, lines.Count(line => line == "\"ModelId\"=\"phonon-40m-test\""));
+        // Quotes and backslashes are doubled, as .reg files need.
+        Assert.Equal(2, lines.Count(line => line == "@=\"Phonon 40m (\\\"Arabic\\\")\""));
+        Assert.Equal(2, lines.Count(line => line == "\"Note\"=\"C:\\\\a \\\"b\\\"\""));
+        // Arabic, from the shared language table — not the English fallback.
+        Assert.Equal(2, lines.Count(line => line == "\"Language\"=\"1401\""));
+    }
+
+    [Theory]
+    [InlineData("SampleRate", "24000", true, 24000)]
+    [InlineData("SampleRate", "22050", true, 22050)]
+    [InlineData("SampleRate", "not a number", false, 0)]
+    [InlineData("Voice", "24000", false, 0)]
+    [InlineData("ModelId", "24000", false, 0)]
+    public void OnlyASampleRateIsWrittenAsADword(string key, string value, bool expected, int dword)
+    {
+        Assert.Equal(expected, LocalEngineService.TryAsDword(key, value, out var parsed));
+        if (expected) Assert.Equal(dword, parsed);
+    }
+
+    [Theory]
+    [InlineData("ar", "ar-SA", "1401")]
+    [InlineData("hi", "hi-IN", "439")]
+    [InlineData("sv", "sv-SE", "41D")]
+    [InlineData("no", "nb-NO", "414")]
+    [InlineData("fi", "fi-FI", "40B")]
+    [InlineData("ja", "ja-JP", "411")]
+    [InlineData("en", "en-US", "409")]
+    public void ATokenSaysTheVoicesOwnLanguageNotEnglish(string code, string locale, string langId)
+    {
+        // SAPI apps list a voice under Attributes\Language; a wrong one hides
+        // it from an app set to that language.
+        var model = new LocalModel($"phonon-40m-{code}", $"Phonon 40m ({code})", code, 24000, 75, "CC-BY-NC-4.0", true)
+        { Installed = true, Gated = true };
+        var engine = Engine(model);
+        var voice = engine.Voices[0];
+
+        var (_, config, attributes) = LocalEngineService.BuildTokenValues(engine, voice, engine.InstallDir);
+
+        Assert.Equal(locale, attributes["Locale"]);
+        Assert.Contains(LocalEngineService.RegFileLines(LocalEngineService.TokenName(engine, voice), voice.Display, config, attributes),
+            line => line == $"\"Language\"=\"{langId}\"");
+    }
+
+    [Fact]
+    public void AGatedModelIsNotDownloadedWithoutATokenAndNothingNativeIsReached()
+    {
+        // The guard comes first, before the gate, the environment and the
+        // runtime: nothing is lent, nothing is asked of the wrapper.
+        var model = Gated40m(installed: false);
+        var engine = Engine(model);
+
+        var ex = Assert.ThrowsAsync<InvalidOperationException>(() =>
+            LocalEngineService.DownloadModelAsync(engine, model, gatedToken: null)).GetAwaiter().GetResult();
+
+        Assert.Contains("gated", ex.Message);
+        Assert.False(model.Installed);
+        Assert.Equal(1, LocalEngineService.DownloadGate(engine.EngineId).CurrentCount); // not left held
+    }
+
+    [Fact]
+    public void PromoteAllSkipsVoicesWhoseModelIsNotDownloaded()
+    {
+        // Nothing installed, so nothing is promoted and nothing fails: no
+        // registry is touched on behalf of a voice that has no model.
+        var engine = Engine(Model("phonon-31m-en"), Gated40m(installed: false));
+
+        var (promoted, failed) = LocalEngineService.PromoteAll(new[] { engine });
+
+        Assert.Equal(0, promoted);
+        Assert.Equal(0, failed);
     }
 
     [Fact]

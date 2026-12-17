@@ -112,6 +112,11 @@
                                                     ToolTip.Tip="{lang:Localize Gender}">
                                                 <TextBlock Text="{Binding GenderLabel}"/>
                                             </Border>
+                                            <!-- A licence that forbids commercial use is shown, not only tooled -->
+                                            <Border Classes="Badge" Background="#D97706" IsVisible="{Binding !!LicenseBadge.Length}"
+                                                    ToolTip.Tip="{Binding LicenseToolTip}">
+                                                <TextBlock Text="{Binding LicenseBadge}"/>
+                                            </Border>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="12">
                                             <TextBlock Text="{Binding EngineName}" Classes="Hint"/>

@@ -18,20 +18,34 @@ namespace VoiceGarden.UI.ViewModels;
 /// </summary>
 public partial class CredentialsForm : ObservableObject
 {
+    /// <summary>
+    /// The app's name for the credential an engine works without but that
+    /// unlocks more of it: today the token for a catalogued engine's gated
+    /// models. Not a wrapper credential — the runtime reads it from the
+    /// environment (see HuggingFaceToken).
+    /// </summary>
+    public const string OptionalCredentialKey = "hfToken";
+
     public CloudEngineSetting Setting { get; }
 
     /// <summary>Invoked after a verification completes (parent refreshes key badges).</summary>
     public Action? Verified { get; set; }
 
-    public CredentialsForm(CloudEngineSetting setting)
+    /// <summary>An optional credential: the engine works without it; it unlocks more of the engine.</summary>
+    public bool IsOptional { get; }
+
+    public CredentialsForm(CloudEngineSetting setting, bool isOptional = false)
     {
         Setting = setting;
+        IsOptional = isOptional;
         var def = EngineDefinition.DiscoverAll()
             .FirstOrDefault(d => d.Id.Equals(setting.Id, StringComparison.OrdinalIgnoreCase));
-        var keys = def?.CredentialKeys ?? Array.Empty<string>();
+        var keys = def?.CredentialKeys ?? (isOptional ? new[] { OptionalCredentialKey } : Array.Empty<string>());
 
         PrimaryLabel = EngineCatalogItem.CredentialKeyLabel(
-            keys.FirstOrDefault(k => k is "apiKey" or "subscriptionKey" or "accessKeyId" or "token") ?? "apiKey");
+            keys.FirstOrDefault(k => k is "apiKey" or "subscriptionKey" or "accessKeyId" or "token")
+            ?? keys.FirstOrDefault()
+            ?? "apiKey");
 
         var secondaryKey = keys.FirstOrDefault(k => k is "region" or "userId" or "secretAccessKey");
         SecondaryLabel = secondaryKey != null ? EngineCatalogItem.CredentialKeyLabel(secondaryKey) : "";
@@ -43,6 +57,12 @@ public partial class CredentialsForm : ObservableObject
     public string SecondaryLabel { get; }
     public bool NeedsSecondary => SecondaryLabel.Length > 0;
 
+    /// <summary>What the screen reader calls the token box ("OpenAI API key", "Phonon TTS Hugging Face token").</summary>
+    public string KeyAutomationName => $"{DisplayName} {PrimaryLabel}";
+
+    /// <summary>Why an optional credential is offered and what it does not do; empty for required ones.</summary>
+    public string Note => IsOptional ? Loc.GetString("OptionalTokenNote", DisplayName) : "";
+
     [ObservableProperty] private bool isVerifying;
 
     [RelayCommand]
@@ -52,7 +72,7 @@ public partial class CredentialsForm : ObservableObject
 
         if (string.IsNullOrWhiteSpace(Setting.ApiKey))
         {
-            Setting.VerificationStatus = Loc.GetString("EnterApiKey");
+            Setting.VerificationStatus = Loc.GetString(IsOptional ? "EnterHuggingFaceToken" : "EnterApiKey");
             return;
         }
 
@@ -61,6 +81,12 @@ public partial class CredentialsForm : ObservableObject
 
         try
         {
+            if (IsOptional)
+            {
+                await VerifyToken();
+                return;
+            }
+
             var engineId = Setting.Id;
             var key = Setting.ApiKey ?? "";
             var region = Setting.Region ?? "";
@@ -95,6 +121,23 @@ public partial class CredentialsForm : ObservableObject
             Verified?.Invoke();
         }
     }
+
+    /// <summary>
+    /// A token for gated models is confirmed with Hugging Face itself (see
+    /// HuggingFaceToken.WhoIsAsync): it says whose token this is, and that
+    /// each model's own access is checked when that model is downloaded.
+    /// </summary>
+    private async Task VerifyToken()
+    {
+        var (account, problem) = await HuggingFaceToken.WhoIsAsync(Setting.ApiKey ?? "");
+        Setting.VerificationStatus = problem switch
+        {
+            null => $"✓ {Loc.GetString("ValidHfToken", account)}",
+            "rejected" => $"✗ {Loc.GetString("RejectedHfToken")}",
+            "timeout" => $"✗ {Loc.GetString("HuggingFaceNotReachable")}",
+            _ => $"✗ {problem}",
+        };
+    }
 }
 
 /// <summary>
@@ -114,11 +157,16 @@ public partial class CredentialsViewModel : ObservableObject
 
     [ObservableProperty] private string statusText = "";
 
-    /// <summary>Rebuild the form list from the engines currently selected in Tab 1.</summary>
+    /// <summary>Rebuild the form list from the engines currently selected in Tab 1: the ones that need a credential, then the ones that offer an optional one.</summary>
     public void Refresh()
     {
-        var selected = _owner.Engines.SelectedCredsEngines()
+        var required = _owner.Engines.SelectedCredsEngines()
             .Select(e => e.CloudSetting)
+            .Where(s => s != null)
+            .Select(s => s!)
+            .ToList();
+        var optional = _owner.Engines.SelectedOptionalCredsEngines()
+            .Select(e => e.OptionalCredential)
             .Where(s => s != null)
             .Select(s => s!)
             .ToList();
@@ -126,10 +174,10 @@ public partial class CredentialsViewModel : ObservableObject
         // Keep existing forms (verification state, in-progress edits) where possible.
         var existing = Forms.ToList();
         Forms.Clear();
-        foreach (var setting in selected)
+        foreach (var setting in required.Concat(optional))
         {
             var form = existing.FirstOrDefault(f => f.Id.Equals(setting.Id, StringComparison.OrdinalIgnoreCase))
-                       ?? new CredentialsForm(setting);
+                       ?? new CredentialsForm(setting, isOptional: optional.Contains(setting));
             form.Verified = RefreshKeyHints;
             Forms.Add(form);
         }

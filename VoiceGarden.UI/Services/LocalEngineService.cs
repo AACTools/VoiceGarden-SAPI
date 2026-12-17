@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Microsoft.Win32;
 
 namespace VoiceGarden.UI.Services;
@@ -56,6 +57,16 @@ public static partial class LocalEngineService
         /// downloaded in this session can be promoted without a restart.
         /// </summary>
         public bool Installed { get; internal set; }
+
+        /// <summary>
+        /// The runtime lets this model be downloaded only with a token the
+        /// user supplies (catalogue: blocked, reason "gated…"). See
+        /// LocalEngineService.Wrapper.cs.
+        /// </summary>
+        public bool Gated { get; init; }
+
+        /// <summary>The runtime refuses to download the model as things stand (catalogue availability "blocked").</summary>
+        public bool Blocked { get; init; }
     }
 
     /// <summary>
@@ -82,7 +93,13 @@ public static partial class LocalEngineService
         /// <summary>Where the wrapper keeps this engine's models (wrapper-catalogued engines only).</summary>
         public string ModelsDir { get; init; } = "";
 
+        /// <summary>How many of the engine's catalogue models are gated, counted whether or not they are listed in <see cref="Models"/>.</summary>
+        public int GatedModelCount { get; init; }
+
         public bool IsWrapperManaged => Models.Count > 0;
+
+        /// <summary>The engine has models that need a token the user supplies — so it has an optional credential.</summary>
+        public bool HasGatedModels => GatedModelCount > 0;
 
         /// <summary>Downloads are possible (wrapper catalogue, direct URLs or override env set).</summary>
         public bool Downloadable => IsWrapperManaged || !string.IsNullOrEmpty(DownloadBaseUrl) ||
@@ -98,9 +115,12 @@ public static partial class LocalEngineService
         /// </summary>
         public string InstallDir => IsWrapperManaged ? ModelsDir : Path.Combine(EnginesRoot, EngineId);
 
-        /// <summary>Download size across the models (UI display only).</summary>
+        /// <summary>
+        /// Download size across the engine's files (UI display only). A
+        /// wrapper-catalogued engine has one size per model, so no single one.
+        /// </summary>
         public string ApproxSizeText => IsWrapperManaged
-            ? $"{Models.Sum(m => m.FileSizeMb):F0} MB"
+            ? ""
             : EngineId == "omnivoice-local" ? "≈1.3 GB" : "≈1.6 GB";
 
         public (string url, string fileName, long bytes)[] FileDownloads() =>
@@ -270,7 +290,7 @@ public static partial class LocalEngineService
             // Nothing for VoiceGarden to fetch: the wrapper downloads and
             // verifies each model through its own catalogue.
             foreach (var model in engine.Models.Where(m => !m.Installed))
-                await DownloadModelAsync(engine, model, progress);
+                await DownloadModelAsync(engine, model, progress, gatedToken: GatedModelsToken(engine.EngineId));
             progress?.Report((100, "Done"));
             return;
         }
@@ -433,9 +453,6 @@ public static partial class LocalEngineService
     /// <summary>VoiceGardenConfig value naming the wrapper catalogue model behind a token; the adapter opens it with tts_create_for_model.</summary>
     public const string ModelIdName = "ModelId";
 
-    /// <summary>Model sample rate in Hz. The one DWORD in VoiceGardenConfig — the adapter reads it with ISpDataKey::GetDWORD.</summary>
-    public const string SampleRateName = "SampleRate";
-
     /// <summary>Pure mapping used when writing a token — unit-testable.</summary>
     public static (string friendlyName, Dictionary<string, string> config, Dictionary<string, string> attributes)
         BuildTokenValues(LocalEngine engine, EngineVoice voice, string installDir)
@@ -493,9 +510,12 @@ public static partial class LocalEngineService
         };
         if (!string.IsNullOrEmpty(voice.Id)) config["Voice"] = voice.Id; // empty = the model's default voice
         if (model.SampleRate > 0)
-            config[SampleRateName] = model.SampleRate.ToString(CultureInfo.InvariantCulture);
+            config[SherpaTokenValues.SampleRateName] = model.SampleRate.ToString(CultureInfo.InvariantCulture);
 
-        var locale = voice.Bcp47.Contains('-') ? voice.Bcp47 : DefaultLocaleFor(voice.Bcp47);
+        // The wrapper gives a language code; SAPI wants a locale. The shared
+        // table knows every language the catalogue lists (the eleven entries
+        // of DefaultLocaleFor cover only the hand-downloaded engines').
+        var locale = SapiLanguage.TryResolve(voice.Bcp47, out var resolvedLocale, out _) ? resolvedLocale : voice.Bcp47;
         var attributes = new Dictionary<string, string>
         {
             ["Name"] = voice.Display,
@@ -571,32 +591,15 @@ public static partial class LocalEngineService
 
         var (friendly, config, attributes) = BuildTokenValues(engine, voice, engine.InstallDir);
         var tokenName = TokenName(engine, voice);
-        var langId = SapiLanguage.TryResolve(attributes.GetValueOrDefault("Locale", "en-US"), out _, out var id) ? id : "409";
-
-        var lines = new List<string> { "Windows Registry Editor Version 5.00", "" };
-        foreach (var root in new[] { s_tokensRoot, s_oneCoreRoot })
-        {
-            lines.Add($"[HKEY_LOCAL_MACHINE\\{root}\\{tokenName}]");
-            lines.Add($"@=\"{RegEscape(friendly)}\"");
-            lines.Add($"\"CLSID\"=\"{TtsEngineClsid}\"");
-            lines.Add($"[HKEY_LOCAL_MACHINE\\{root}\\{tokenName}\\VoiceGardenConfig]");
-            foreach (var (key, value) in config)
-                lines.Add(TryAsDword(key, value, out var dword)
-                    ? $"\"{key}\"=dword:{dword:X8}"
-                    : $"\"{key}\"=\"{RegEscape(value)}\"");
-            lines.Add($"[HKEY_LOCAL_MACHINE\\{root}\\{tokenName}\\Attributes]");
-            foreach (var (key, value) in attributes)
-                lines.Add($"\"{key}\"=\"{RegEscape(value)}\"");
-            lines.Add($"\"Language\"=\"{langId}\"");
-            lines.Add("");
-        }
 
         var regDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
             "VoiceGardenSAPIAdapter");
         Directory.CreateDirectory(regDir);
         var regPath = Path.Combine(regDir, "promote_local_engine.reg");
-        File.WriteAllLines(regPath, lines);
+        // regedit's own encoding. reg.exe reads a UTF-8 file without a BOM
+        // as ANSI, which garbles any non-ASCII voice name.
+        File.WriteAllLines(regPath, RegFileLines(tokenName, friendly, config, attributes), Encoding.Unicode);
 
         try
         {
@@ -619,20 +622,58 @@ public static partial class LocalEngineService
         {
             return -2; // UAC cancelled
         }
+        catch (Exception)
+        {
+            // A failed install is reported as one. It must not escape into the
+            // UI's async command, which has nothing to catch it.
+            return -1;
+        }
         finally
         {
             try { File.Delete(regPath); } catch { }
         }
     }
 
+    /// <summary>
+    /// The .reg that installs one local voice under both token roots. Pure,
+    /// so its types and its escaping can be tested. The sample rate is the
+    /// one DWORD; every other value is a string.
+    /// </summary>
+    public static IReadOnlyList<string> RegFileLines(string tokenName, string friendlyName,
+        IReadOnlyDictionary<string, string> config, IReadOnlyDictionary<string, string> attributes)
+    {
+        var langId = SapiLanguage.TryResolve(attributes.GetValueOrDefault("Locale", "en-US"), out _, out var id)
+            ? id
+            : SapiLanguage.EnUsLangId;
+
+        var lines = new List<string> { "Windows Registry Editor Version 5.00", "" };
+        foreach (var root in new[] { s_tokensRoot, s_oneCoreRoot })
+        {
+            lines.Add($"[HKEY_LOCAL_MACHINE\\{root}\\{tokenName}]");
+            lines.Add($"@=\"{RegEscape(friendlyName)}\"");
+            lines.Add($"\"CLSID\"=\"{TtsEngineClsid}\"");
+            lines.Add($"[HKEY_LOCAL_MACHINE\\{root}\\{tokenName}\\VoiceGardenConfig]");
+            foreach (var (key, value) in config)
+                lines.Add(TryAsDword(key, value, out var dword)
+                    ? $"\"{key}\"=dword:{dword:X8}"
+                    : $"\"{key}\"=\"{RegEscape(value)}\"");
+            lines.Add($"[HKEY_LOCAL_MACHINE\\{root}\\{tokenName}\\Attributes]");
+            foreach (var (key, value) in attributes)
+                lines.Add($"\"{key}\"=\"{RegEscape(value)}\"");
+            lines.Add($"\"Language\"=\"{langId}\"");
+            lines.Add("");
+        }
+        return lines;
+    }
+
     private static string RegEscape(string value) =>
         value.Replace("\\", "\\\\").Replace("\"", "\\\"");
 
     /// <summary>Sample rate is the one DWORD in VoiceGardenConfig; every other value is a string.</summary>
-    private static bool TryAsDword(string key, string value, out int dword)
+    internal static bool TryAsDword(string key, string value, out int dword)
     {
         dword = 0;
-        return key == SampleRateName
+        return key == SherpaTokenValues.SampleRateName
             && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out dword);
     }
 

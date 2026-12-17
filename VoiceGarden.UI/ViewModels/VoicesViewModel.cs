@@ -19,7 +19,11 @@ public enum AggregatedVoiceKind
     Cloud,
     /// <summary>Edge Read-Aloud voice (no credentials).</summary>
     EdgeFree,
-    /// <summary>Voice of a local GGUF engine (Qwen3-TTS / OmniVoice).</summary>
+    /// <summary>
+    /// Voice of a local engine: one whose files VoiceGarden downloads itself
+    /// (Qwen3-TTS, OmniVoice — GGUF) or one the speech runtime catalogues
+    /// (Phonon). Downloaded, then installed, like a Sherpa model.
+    /// </summary>
     LocalGguf,
     Clone,
 }
@@ -40,10 +44,10 @@ public partial class VoiceEntry : ObservableObject
     /// <summary>Catalog entry for downloadable Sherpa models; null for cloud voices.</summary>
     public SherpaModelService.CatalogModel? CatalogModel { get; init; }
 
-    /// <summary>Engine catalog entry for local GGUF voices; null otherwise.</summary>
+    /// <summary>Engine catalog entry for local-engine voices; null otherwise.</summary>
     public LocalEngineService.LocalEngine? LocalEngine { get; init; }
 
-    /// <summary>Voice within the local GGUF engine; null otherwise.</summary>
+    /// <summary>Voice within the local engine; null otherwise.</summary>
     public LocalEngineService.EngineVoice? LocalVoice { get; init; }
 
     public bool IsSherpa => Kind == AggregatedVoiceKind.SherpaModel;
@@ -86,9 +90,19 @@ public partial class VoiceEntry : ObservableObject
 
     public string GenderLabel => Gender is "Male" or "Female" ? Gender : "";
 
-    public string SizeText => CatalogModel is { FileSizeMb: > 0 } m
-        ? $"{m.FileSizeMb:F0} MB"
-        : LocalEngine is { } le ? le.ApproxSizeText : "";
+    /// <summary>
+    /// Download size shown on the row: the Sherpa model's, the catalogue
+    /// model's, or — for an engine whose voices share one download — that
+    /// download's.
+    /// </summary>
+    public string SizeText => CatalogModel is { FileSizeMb: > 0 } cm
+        ? $"{cm.FileSizeMb:F0} MB"
+        : ModelFileSizeMb > 0
+            ? $"{ModelFileSizeMb:F0} MB"
+            : LocalEngine is { } le ? le.ApproxSizeText : "";
+
+    /// <summary>Download size of the wrapper catalogue model this voice speaks with; 0 when the runtime does not say.</summary>
+    public double ModelFileSizeMb { get; init; }
 
     public string DetailsToolTip
     {
@@ -96,6 +110,8 @@ public partial class VoiceEntry : ObservableObject
         {
             var parts = new List<string> { $"{EngineName}: {Name}" };
             if (!string.IsNullOrEmpty(Id)) parts.Add(Id);
+            // A catalogue voice is named by its model when its own id is still unknown.
+            if (LocalVoice?.ModelId is { } catalogueModel) parts.Add(catalogueModel);
             if (!string.IsNullOrEmpty(Language)) parts.Add(Language);
             if (!string.IsNullOrEmpty(QualityBadge)) parts.Add($"Quality: {Quality}");
             if (!string.IsNullOrEmpty(GenderLabel)) parts.Add($"Voice: {Gender}");
@@ -113,6 +129,23 @@ public partial class VoiceEntry : ObservableObject
             return string.Join(" | ", parts);
         }
     }
+
+    /// <summary>The licence of the local model this voice speaks with; empty for other kinds of voice.</summary>
+    private string LocalModelLicense =>
+        LocalVoice?.ModelId is { } id
+        && LocalEngine?.Models.FirstOrDefault(m => m.Id.Equals(id, StringComparison.OrdinalIgnoreCase)) is { } model
+            ? model.License
+            : "";
+
+    /// <summary>"Non-commercial" for a voice whose model's licence forbids commercial use; empty otherwise.</summary>
+    public string LicenseBadge =>
+        LocalEngineService.IsNonCommercialLicense(LocalModelLicense) ? Loc.GetString("LicenseNonCommercial") : "";
+
+    /// <summary>The model's licence — with what it means, where that is short to say.</summary>
+    public string LicenseToolTip => LocalModelLicense.Length == 0
+        ? ""
+        : Loc.GetString(LocalEngineService.IsNonCommercialLicense(LocalModelLicense)
+            ? "LicenseNonCommercialTip" : "LicenseTip", LocalModelLicense);
 
     private static string MinVersionText(SherpaModelService.CatalogModel cm) =>
         cm.MinSherpaOnnxVersion ?? "";
@@ -250,7 +283,7 @@ public partial class VoicesViewModel : ObservableObject
                         break;
                     case EngineKind.LocalGguf or EngineKind.LocalCatalog:
                         if (engine.LocalEngine is { } local)
-                            LoadLocalEngineEntries(local);
+                            await LoadLocalEngineEntriesAsync(local, notes);
                         break;
                     case EngineKind.CloudFree:
                         await FetchCloudVoices("edge", engine.DisplayName, "", "", notes);
@@ -337,15 +370,49 @@ public partial class VoicesViewModel : ObservableObject
     /// <summary>
     /// Local engine voices. The voices of a hand-downloaded engine share one
     /// set of files, so IsDownloaded reflects the engine install state. A
-    /// wrapper-catalogued engine is re-read from the wrapper first, so the
-    /// rows show what is installed now — including the real voices of a model
-    /// installed since the Engines tab was built.
+    /// wrapper-catalogued engine is re-read from the wrapper first — off the
+    /// UI thread, as it is the runtime's slower call — so the rows show what
+    /// is installed now, including the real voices of a model installed since
+    /// the Engines tab was built. Its gated models are listed only when the
+    /// user has entered a token for them; otherwise a note says how many are
+    /// held back. When the runtime cannot answer, that is a note too: the tab
+    /// does not fall back to an old list.
     /// </summary>
-    private void LoadLocalEngineEntries(LocalEngineService.LocalEngine engine)
+    private async Task LoadLocalEngineEntriesAsync(LocalEngineService.LocalEngine engine, List<string> notes)
     {
-        if (engine.IsWrapperManaged)
-            engine = LocalEngineService.FromWrapper(engine.EngineId) ?? engine;
+        if (!engine.IsWrapperManaged)
+        {
+            AddLocalEngineEntries(engine, notes);
+            return;
+        }
 
+        var engineId = engine.EngineId;
+        var engineName = engine.DisplayName;
+        var includeGated = LocalEngineService.HasGatedModelsAccess(engine);
+        LocalEngineService.LocalEngine? fresh;
+        try
+        {
+            fresh = await Task.Run(() => LocalEngineService.FromWrapper(engineId, includeGated));
+        }
+        catch (Exception ex)
+        {
+            notes.Add(Loc.GetString("LocalEngineCatalogueFailed", engineName, ex.Message));
+            return;
+        }
+        if (fresh == null)
+        {
+            notes.Add(Loc.GetString("LocalEngineNoModels", engineName));
+            return;
+        }
+
+        var heldBack = LocalEngineService.GatedModelsMissingToken(fresh);
+        if (heldBack > 0)
+            notes.Add(Loc.GetString("VoicesGatedModelsNote", engineName, heldBack));
+        AddLocalEngineEntries(fresh, notes);
+    }
+
+    private void AddLocalEngineEntries(LocalEngineService.LocalEngine engine, List<string> notes)
+    {
         var engineName = engine.IsWrapperManaged
             ? engine.DisplayName
             : Loc.GetString(engine.EngineId == "qwen3-local"
@@ -360,8 +427,9 @@ public partial class VoicesViewModel : ObservableObject
                 EngineName = engineName,
                 Id = voice.Id,
                 Name = voice.Display,
-                Language = voice.Bcp47,
+                Language = engine.IsWrapperManaged ? EngineCatalogItem.LanguageDisplayName(voice.Bcp47) : voice.Bcp47,
                 SampleRate = model is { SampleRate: > 0 } ? model.SampleRate : 24000,
+                ModelFileSizeMb = model?.FileSizeMb ?? 0,
                 LocalEngine = engine,
                 LocalVoice = voice,
                 IsDownloaded = LocalEngineService.IsInstalled(engine, voice),
@@ -774,7 +842,7 @@ public partial class VoicesViewModel : ObservableObject
         {
             s.IsDownloading = true;
             s.DownloadProgress = 0;
-            s.DownloadStatus = Loc.GetString("DownloadingModel", engine.DisplayName, engine.ApproxSizeText);
+            s.DownloadStatus = Loc.GetString("DownloadingModel", engine.DisplayName, engine.IsWrapperManaged ? s.SizeText : engine.ApproxSizeText);
         }
         StatusText = voice.DownloadStatus;
 
@@ -793,7 +861,9 @@ public partial class VoicesViewModel : ObservableObject
             {
                 var model = engine.Models.FirstOrDefault(m => m.Id.Equals(modelId, StringComparison.OrdinalIgnoreCase))
                     ?? throw new InvalidOperationException($"{engine.EngineId}: no catalogued model '{modelId}'");
-                await LocalEngineService.DownloadModelAsync(engine, model, (IProgress<(int, string)>)progress);
+                // A gated model needs the user's token for this one call.
+                await LocalEngineService.DownloadModelAsync(engine, model, (IProgress<(int, string)>)progress,
+                    gatedToken: LocalEngineService.GatedModelsToken(engine.EngineId));
             }
             else
             {
@@ -884,7 +954,7 @@ public partial class VoicesViewModel : ObservableObject
                 else { failed += sherpaIds.Count; lastError = message; }
             }
 
-            // Cloud / Edge voices — one by one (local GGUF engines only when
+            // Cloud / Edge voices — one by one (local engines only when
             // their shared models are downloaded, mirroring the sherpa filter)
             var localSelected = selected.Where(v => v.IsLocalGguf && v.IsDownloaded).ToList();
             foreach (var voice in localSelected)
@@ -942,10 +1012,13 @@ public partial class VoicesViewModel : ObservableObject
         try
         {
             var rc = await Task.Run(() => VoicePromotionService.UnpromoteElevated(voice.TokenName));
-            if (rc == 0)
+            // The registry decides whether the voice is gone, not the exit
+            // code of the import (a token the import could not touch is
+            // still there, and must still read as installed).
+            await RefreshInstalledStatus();
+            if (rc == 0 && (!AllVoices.Contains(voice) || !voice.IsInstalled))
             {
-                voice.IsInstalled = false;
-                if (voice.Kind == AggregatedVoiceKind.Clone) AllVoices.Remove(voice);
+                if (AllVoices.Contains(voice)) AllVoices.Remove(voice); // a clone has no row without its token
                 ApplyFilter();
                 StatusText = Loc.GetString("RemovedVoices", 1);
                 ClearError();

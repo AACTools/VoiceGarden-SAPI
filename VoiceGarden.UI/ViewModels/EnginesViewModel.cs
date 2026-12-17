@@ -20,12 +20,23 @@ public partial class EnginesViewModel : ObservableObject
     private readonly MainViewModel _owner;
     private bool _suppressPersist;
 
-    public EnginesViewModel(MainViewModel owner)
+    /// <param name="localEngines">
+    /// The local engines, read once before this: the MainViewModel needs them
+    /// too, and reading the runtime's catalogue is not free.
+    /// </param>
+    public EnginesViewModel(MainViewModel owner, IReadOnlyList<Services.LocalEngineService.LocalEngine> localEngines)
     {
         _owner = owner;
         showExperimentalEngines = owner.Qwen3LocalEnabled || owner.OmnivoiceLocalEnabled;
-        BuildCatalog();
+        BuildCatalog(localEngines);
     }
+
+    /// <summary>
+    /// Why an engine could not be listed — the runtime failed to describe it.
+    /// Shown on the tab rather than left to look like a missing engine; empty
+    /// when all is well.
+    /// </summary>
+    public string CatalogueProblems { get; private set; } = "";
 
     public ObservableCollection<EngineCatalogItem> AllEngines { get; } = new();
     public ObservableCollection<EngineCatalogItem> FilteredEngines { get; } = new();
@@ -75,8 +86,9 @@ public partial class EnginesViewModel : ObservableObject
     partial void OnSearchTextChanged(string value) => ApplyFilter();
     partial void OnSelectedCountChanged(int value) => OnPropertyChanged(nameof(SelectedSummary));
 
-    private void BuildCatalog()
+    private void BuildCatalog(IReadOnlyList<Services.LocalEngineService.LocalEngine> localEngines)
     {
+        CatalogueProblems = string.Join("  ·  ", EngineDefinition.LocalEngineProblems);
         // Selection change handlers fire while initial state is applied —
         // the owner has not wired us up yet, so only refresh counts.
         _suppressPersist = true;
@@ -95,8 +107,6 @@ public partial class EnginesViewModel : ObservableObject
             };
             AddItem(sherpa);
 
-            var localEngines = EngineDefinition.AvailableLocalEngines();
-
             // Offline — engines the wrapper catalogues itself (Phonon). Their
             // models are downloaded per voice row in the Voices tab.
             foreach (var local in localEngines.Where(e => e.IsWrapperManaged))
@@ -105,17 +115,21 @@ public partial class EnginesViewModel : ObservableObject
                 {
                     Id = local.EngineId,
                     DisplayName = local.DisplayName,
-                    Description = Loc.GetString("LocalCatalogEngineDesc"),
+                    Description = Loc.GetString(local.HasGatedModels ? "LocalCatalogEngineDescGated" : "LocalCatalogEngineDesc"),
                     Kind = EngineKind.LocalCatalog,
                     LocalEngine = local,
+                    // Its gated models take a token the user may enter; the engine works without it.
+                    OptionalCredential = local.HasGatedModels
+                        ? _owner.CloudEngines.FirstOrDefault(s => s.Id.Equals(local.EngineId, StringComparison.OrdinalIgnoreCase))
+                        : null,
                     IsSelected = _owner.IsLocalCatalogEngineEnabled(local.EngineId),
                 };
                 AddItem(item);
 
-                // Known languages feed the Engines filter/search.
-                foreach (var v in local.Voices)
-                    EngineCatalogItem.AddLanguageTokens(item.Languages, v.Bcp47);
-                if (item.Languages.Count > 0) item.NotifyLanguagesChanged();
+                // Language names feed the Engines filter, codes the search.
+                UpdateEngineLanguages(local.EngineId,
+                    local.Voices.Select(v => EngineCatalogItem.LanguageDisplayName(v.Bcp47)).Distinct(),
+                    local.Voices.Select(v => v.Bcp47).Distinct());
             }
 
 #if VOICEGARDEN_EXPERIMENTAL_LOCAL_ENGINES
@@ -265,6 +279,10 @@ public partial class EnginesViewModel : ObservableObject
     /// <summary>Selected engines that need credentials (drives the Credentials tab state).</summary>
     public List<EngineCatalogItem> SelectedCredsEngines() =>
         AllEngines.Where(e => e.IsSelected && e.NeedsCredentials).ToList();
+
+    /// <summary>Selected engines that offer an optional credential — a token that unlocks more of them.</summary>
+    public List<EngineCatalogItem> SelectedOptionalCredsEngines() =>
+        AllEngines.Where(e => e.IsSelected && e.OptionalCredential != null).ToList();
 
     /// <summary>All selected engines as ids (drives the Voices tab aggregation).</summary>
     public List<EngineCatalogItem> SelectedEngines() =>

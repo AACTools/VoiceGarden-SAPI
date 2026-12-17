@@ -311,7 +311,12 @@ public static partial class CliDispatcher
 #if !VOICEGARDEN_EXPERIMENTAL_LOCAL_ENGINES
             if (!engine.IsWrapperManaged) continue;
 #endif
-            yield return engine;
+            // Gated models are listed, and so downloadable, when a token is
+            // at hand: the one entered in the app, or HF_TOKEN in this
+            // process's environment.
+            yield return engine.IsWrapperManaged && !string.IsNullOrWhiteSpace(Services.LocalEngineService.GatedModelsToken(engine.EngineId))
+                ? Services.LocalEngineService.FromWrapper(engine.EngineId, includeGated: true) ?? engine
+                : engine;
         }
     }
 
@@ -343,8 +348,15 @@ public static partial class CliDispatcher
                 // The wrapper owns the files: report its catalogue, not ours.
                 var anyInstalled = Services.LocalEngineService.IsInstalled(engine);
                 Console.WriteLine($"{engine.EngineId,-16} {engine.DisplayName}: {(anyInstalled ? "INSTALLED" : "not installed")} ({engine.Models.Count(m => m.Installed)}/{engine.Models.Count} models)");
+                if (!string.IsNullOrEmpty(engine.ModelsDir)) Console.WriteLine($"    models in: {engine.ModelsDir}");
                 foreach (var m in engine.Models)
-                    Console.WriteLine($"    {(m.Installed ? "[ok] " : "[  ] ")}{m.Id,-20} {m.FileSizeMb,5:F0} MB  {m.License,-14} {m.Name}");
+                {
+                    var size = m.FileSizeMb > 0 ? $"{m.FileSizeMb:F0} MB" : "size ?";
+                    Console.WriteLine($"    {(m.Installed ? "[ok] " : "[  ] ")}{m.Id,-20} {size,8}  {m.License,-14} {(m.Gated ? "gated" : ""),-5} {m.Name}");
+                }
+                var heldBack = Services.LocalEngineService.GatedModelsMissingToken(engine);
+                if (heldBack > 0)
+                    Console.WriteLine($"    {heldBack} gated model(s) not listed: they need a Hugging Face token (Credentials tab in the app, or HF_TOKEN)");
                 Console.WriteLine($"    voices: {string.Join(", ", engine.Voices.Select(v => string.IsNullOrEmpty(v.Id) ? $"{v.ModelId} (default)" : v.Id))}");
                 continue;
             }
@@ -395,7 +407,7 @@ public static partial class CliDispatcher
     {
         if (args.Length < 3)
         {
-            Console.Error.WriteLine("Usage: localengines promote <engine> [voice-id]");
+            Console.Error.WriteLine("Usage: localengines promote <engine> [model-id|voice-id]");
             return 1;
         }
         var engine = CliLocalEngines().FirstOrDefault(engine => engine.EngineId.Equals(args[2], StringComparison.OrdinalIgnoreCase));
@@ -405,16 +417,23 @@ public static partial class CliDispatcher
             return 1;
         }
         var voice = args.Length >= 4
-            ? engine.Voices.FirstOrDefault(v => v.Id.Equals(args[3], StringComparison.OrdinalIgnoreCase))
+            ? engine.Voices.FirstOrDefault(v => v.Id.Equals(args[3], StringComparison.OrdinalIgnoreCase)
+                                          || string.Equals(v.ModelId, args[3], StringComparison.OrdinalIgnoreCase))
             : engine.Voices.FirstOrDefault();
         if (voice == null)
         {
-            Console.Error.WriteLine($"Voice '{args[3]}' not found. Available: {string.Join(", ", engine.Voices.Select(v => v.Id))}");
+            var available = string.Join(", ", engine.Voices.Select(v => string.IsNullOrEmpty(v.Id) ? $"{v.ModelId} (model id)" : v.Id));
+            Console.Error.WriteLine($"Voice or model '{args[3]}' not found. Available: {(available.Length > 0 ? available : "(none listed)")}");
+            return 1;
+        }
+        if (!Services.LocalEngineService.IsInstalled(engine, voice))
+        {
+            Console.Error.WriteLine($"'{voice.ModelId ?? voice.Id}' is not downloaded. Run: localengines download {engine.EngineId}");
             return 1;
         }
         if (!Services.LocalEngineService.Promote(engine, voice))
         {
-            Console.Error.WriteLine("Promotion failed (engine installed? admin rights?)");
+            Console.Error.WriteLine("Promotion failed (admin rights are needed to write HKLM)");
             return 1;
         }
         Console.WriteLine($"Promoted {Services.LocalEngineService.TokenName(engine, voice)}");

@@ -111,8 +111,37 @@ public partial class MainViewModel : ObservableObject, IDisposable
             CloudEngines.Add(setting);
         }
 
+        // Read the local engines once: the catalogued ones come from the
+        // runtime's model catalogue, which this constructor and the Engines
+        // tab both need.
+        var localEngines = EngineDefinition.AvailableLocalEngines();
+
+        // Optional credentials of the engines the runtime catalogues itself:
+        // a token that unlocks their gated models. The engine works without
+        // it (Phonon's English model needs none), so it is never "needed" —
+        // only offered. Kept under "<Engine>VoiceKey" like the other keys.
+        foreach (var local in localEngines.Where(engine => engine.HasGatedModels))
+        {
+            var engineId = local.EngineId;
+            var setting = new CloudEngineSetting
+            {
+                Id = engineId,
+                DisplayName = local.DisplayName,
+                Enabled = true, // the engine's own selection is kept in DisabledLocalCatalogEngines
+                ApiKey = RegistryService.GetString($"{Cap(engineId)}VoiceKey") ?? "",
+            };
+            PropertyChangedEventHandler handler = (s, e) =>
+            {
+                if (e.PropertyName == nameof(CloudEngineSetting.ApiKey))
+                    RegistryService.SetString($"{Cap(engineId)}VoiceKey", ((CloudEngineSetting)s!).ApiKey ?? "");
+            };
+            setting.PropertyChanged += handler;
+            _eventSubscriptions.Add(Disposable.Create(() => setting.PropertyChanged -= handler));
+            CloudEngines.Add(setting);
+        }
+
         // Build the tab view models once the engine settings exist
-        Engines = new EnginesViewModel(this);
+        Engines = new EnginesViewModel(this, localEngines);
         Credentials = new CredentialsViewModel(this);
         Voices = new VoicesViewModel(this);
         OnEngineSelectionChanged();
@@ -222,13 +251,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Selected engines that need credentials — enables the Credentials tab.</summary>
     [ObservableProperty] private int selectedCredsEngineCount;
 
-    public bool CredentialsTabEnabled => SelectedCredsEngineCount > 0;
+    /// <summary>Selected engines that offer an optional credential (a token that unlocks more of them).</summary>
+    [ObservableProperty] private int optionalCredsEngineCount;
+
+    public bool CredentialsTabEnabled => SelectedCredsEngineCount > 0 || OptionalCredsEngineCount > 0;
 
     public string CredentialsTabHeader => Loc.GetString("TabCredentials");
 
-    public string CredentialsTabState => CredentialsTabEnabled
+    public string CredentialsTabState => SelectedCredsEngineCount > 0
         ? Loc.GetString("TabCredentialsCount", SelectedCredsEngineCount)
-        : Loc.GetString("TabCredentialsNotNeeded");
+        : OptionalCredsEngineCount > 0
+            ? Loc.GetString("TabCredentialsOptional")
+            : Loc.GetString("TabCredentialsNotNeeded");
 
     public string VoicesTabHeader => Loc.GetString("TabVoices");
 
@@ -242,6 +276,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal void OnEngineSelectionChanged()
     {
         SelectedCredsEngineCount = Engines.SelectedCredsEngines().Count;
+        OptionalCredsEngineCount = Engines.SelectedOptionalCredsEngines().Count;
         OnPropertyChanged(nameof(CredentialsTabEnabled));
         OnPropertyChanged(nameof(CredentialsTabState));
         EnginesTabState = Loc.GetString("TabEnginesCount", Engines.SelectedCount);
@@ -265,6 +300,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     partial void OnSelectedCredsEngineCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(CredentialsTabEnabled));
+        OnPropertyChanged(nameof(CredentialsTabState));
+    }
+
+    partial void OnOptionalCredsEngineCountChanged(int value)
     {
         OnPropertyChanged(nameof(CredentialsTabEnabled));
         OnPropertyChanged(nameof(CredentialsTabState));

@@ -39,6 +39,13 @@ public partial class EngineCatalogItem : ObservableObject
     /// <summary>Underlying persistent setting for credentialed engines; null for Sherpa/Edge.</summary>
     public CloudEngineSetting? CloudSetting { get; init; }
 
+    /// <summary>
+    /// A credential the engine works without but that unlocks more of it
+    /// (Phonon's Hugging Face token for its gated models). Null when the
+    /// engine has none, or the user has not selected it.
+    /// </summary>
+    public CloudEngineSetting? OptionalCredential { get; init; }
+
     /// <summary>Catalog entry for LocalGguf engines; null otherwise.</summary>
     public Services.LocalEngineService.LocalEngine? LocalEngine { get; init; }
 
@@ -78,6 +85,18 @@ public partial class EngineCatalogItem : ObservableObject
             TryCulture(tokens, primary);
             if (lang.Contains('-')) TryCulture(tokens, lang);
         }
+    }
+
+    /// <summary>
+    /// What to call a language the speech runtime gives as a code ("en" →
+    /// "English", in the app's language), so it reads like the names the
+    /// other engines bring. A code Windows does not know is shown as it is.
+    /// </summary>
+    public static string LanguageDisplayName(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return "";
+        try { return System.Globalization.CultureInfo.GetCultureInfo(code.Trim()).DisplayName; }
+        catch (System.Globalization.CultureNotFoundException) { return code.Trim(); }
     }
 
     private static void TryCulture(HashSet<string> tokens, string name)
@@ -139,6 +158,7 @@ public partial class EngineCatalogItem : ObservableObject
         "region" => Localization.Loc.GetString("FieldRegion"),
         "userId" => Localization.Loc.GetString("FieldUserId"),
         "instanceId" => Localization.Loc.GetString("FieldInstanceId"),
+        "hfToken" => Localization.Loc.GetString("FieldHuggingFaceToken"),
         _ => key,
     };
 }

@@ -308,10 +308,10 @@ public static class VoicePromotionService
     public static bool Unpromote(string tokenName)
     {
         // DeleteSubKeyTree(.., throwOnMissingSubKey: false) also returns
-        // silently when the parent cannot be opened for writing — i.e. when
-        // the process is not elevated. That read as success, so the caller
+        // silently when the key cannot be opened for writing — i.e. when the
+        // process is not elevated. That read as success, so the caller
         // announced a removal that never happened and skipped the elevated
-        // import. Say so instead.
+        // import. Say so instead: ask before, and look afterwards.
         if (!CanWriteTokenRoots()) return false;
         try
         {
@@ -319,6 +319,7 @@ public static class VoicePromotionService
             {
                 Registry.LocalMachine.DeleteSubKeyTree($@"{SapiTokensRoot}\{name}", throwOnMissingSubKey: false);
                 Registry.LocalMachine.DeleteSubKeyTree($@"{OneCoreTokensRoot}\{name}", throwOnMissingSubKey: false);
+                if (TokenExists(name)) return false;
             }
             return true;
         }
@@ -328,13 +329,22 @@ public static class VoicePromotionService
         }
     }
 
+    private static bool TokenExists(string name) =>
+        Registry.LocalMachine.OpenSubKey($@"{SapiTokensRoot}\{name}") != null
+        || Registry.LocalMachine.OpenSubKey($@"{OneCoreTokensRoot}\{name}") != null;
+
+    /// <summary>
+    /// Whether this process can delete from the token roots. A root that
+    /// does not exist holds nothing to delete; one that cannot be opened for
+    /// writing means the process is not elevated.
+    /// </summary>
     private static bool CanWriteTokenRoots()
     {
         try
         {
             using var sapi = Registry.LocalMachine.OpenSubKey(SapiTokensRoot, writable: true);
             using var oneCore = Registry.LocalMachine.OpenSubKey(OneCoreTokensRoot, writable: true);
-            return sapi != null && oneCore != null;
+            return true;
         }
         catch (System.Security.SecurityException)
         {

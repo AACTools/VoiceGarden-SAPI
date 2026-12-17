@@ -39,23 +39,55 @@ public class EngineDefinition
     });
 
     /// <summary>
+    /// Why a local engine could not be read from the speech runtime on the
+    /// last <see cref="AvailableLocalEngines"/> call. The app shows these
+    /// instead of listing the engine as simply missing.
+    /// </summary>
+    public static IReadOnlyList<string> LocalEngineProblems { get; private set; } = Array.Empty<string>();
+
+    /// <summary>
     /// Every local engine this runtime can use: the hand-maintained GGUF
     /// catalog where the wrapper has the engine compiled in, plus the engines
     /// the wrapper catalogues itself — read from its model catalogue, so a
-    /// new one needs no change here.
+    /// new one needs no change here. Gated models (a token the user supplies)
+    /// are listed only with <paramref name="includeGated"/>.
     /// </summary>
-    public static IReadOnlyList<Services.LocalEngineService.LocalEngine> AvailableLocalEngines()
+    public static IReadOnlyList<Services.LocalEngineService.LocalEngine> AvailableLocalEngines(bool includeGated = false)
     {
+        var problems = new List<string>();
+        LocalEngineProblems = problems;
+
         var ids = RuntimeEngines.Value.Select(engine => engine.Id ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
         var engines = Services.LocalEngineService.Catalog
             .Where(engine => ids.Contains(engine.EngineId))
             .ToList();
-        engines.AddRange(ids
-            .Select(Services.LocalEngineService.FromWrapper)
-            .Where(engine => engine != null)
-            .Select(engine => engine!)
-            .OrderBy(engine => engine.DisplayName, StringComparer.OrdinalIgnoreCase));
-        return engines;
+
+        if (!Services.LocalEngineService.HasWrapperSetups)
+        {
+            // Without its engine setups the runtime cannot say which engines
+            // it catalogues; say so rather than leave them silently unlisted.
+            problems.Add(Localization.Loc.GetString("EngineSetupsUnavailable", Services.LocalEngineService.WrapperSetupProblem));
+        }
+        else
+        {
+            foreach (var id in ids.OrderBy(id => id, StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    if (Services.LocalEngineService.FromWrapper(id, includeGated) is { } wrapperEngine)
+                        engines.Add(wrapperEngine);
+                }
+                catch (Exception ex)
+                {
+                    problems.Add(Localization.Loc.GetString("LocalEngineCatalogueFailed", id, ex.Message));
+                }
+            }
+        }
+
+        return engines
+            .OrderBy(engine => engine.IsWrapperManaged ? 1 : 0) // the hand-maintained ones first, as before
+            .ThenBy(engine => engine.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     /// <summary>
