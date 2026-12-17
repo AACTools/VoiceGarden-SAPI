@@ -38,10 +38,24 @@ public class EngineDefinition
         }
     });
 
-    public static IEnumerable<Services.LocalEngineService.LocalEngine> AvailableLocalEngines()
+    /// <summary>
+    /// Every local engine this runtime can use: the hand-maintained GGUF
+    /// catalog where the wrapper has the engine compiled in, plus the engines
+    /// the wrapper catalogues itself — read from its model catalogue, so a
+    /// new one needs no change here.
+    /// </summary>
+    public static IReadOnlyList<Services.LocalEngineService.LocalEngine> AvailableLocalEngines()
     {
         var ids = RuntimeEngines.Value.Select(engine => engine.Id ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return Services.LocalEngineService.Catalog.Where(engine => ids.Contains(engine.EngineId));
+        var engines = Services.LocalEngineService.Catalog
+            .Where(engine => ids.Contains(engine.EngineId))
+            .ToList();
+        engines.AddRange(ids
+            .Select(Services.LocalEngineService.FromWrapper)
+            .Where(engine => engine != null)
+            .Select(engine => engine!)
+            .OrderBy(engine => engine.DisplayName, StringComparer.OrdinalIgnoreCase));
+        return engines;
     }
 
     /// <summary>
@@ -58,8 +72,7 @@ public class EngineDefinition
         {
             if (!engine.NeedsCredentials || string.IsNullOrEmpty(engine.Id)
                 || !seen.Add(engine.Id)
-                || NonCloudEngineIds.Contains(engine.Id)
-                || Services.LocalEngineService.Find(engine.Id) != null)
+                || IsLocalEngine(engine.Id))
                 continue;
 
             var keys = ParseCredentialKeys(engine.CredentialKeysJson);
@@ -85,11 +98,25 @@ public class EngineDefinition
         return result;
     }
 
-    // The wrapper also marks local model setup parameters as credentials.
+    // The wrapper also marks local model setup parameters as credentials, so
+    // "needs credentials" does not mean "cloud engine". Only used when the
+    // wrapper cannot be asked (see IsLocalEngine).
     private static readonly HashSet<string> NonCloudEngineIds = new(StringComparer.OrdinalIgnoreCase)
     {
-        "edge", "sapi", "sherpaonnx", "floravox", "pocket",
+        "edge", "sapi", "sherpaonnx", "floravox", "pocket", "phonon",
     };
+
+    /// <summary>
+    /// Not a cloud engine. Normally the wrapper's own answer (engine setup
+    /// capabilities.requiresInternet — covers every engine whose credentials
+    /// are really model paths, including ones this code has never heard of);
+    /// the fixed list above only if the wrapper could not be asked.
+    /// </summary>
+    private static bool IsLocalEngine(string engineId) =>
+        Services.LocalEngineService.HasWrapperSetups
+            ? Services.LocalEngineService.IsOfflineEngine(engineId)
+            : NonCloudEngineIds.Contains(engineId)
+              || Services.LocalEngineService.Find(engineId) != null;
 
     private static List<EngineDefinition> FallbackEngines() => new()
     {

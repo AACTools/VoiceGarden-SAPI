@@ -163,6 +163,27 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    // Wrapper-catalogued local engines (Phonon) are on unless switched off
+    // here — a comma-separated id list, so an engine the wrapper adds later
+    // is selectable without a new setting.
+    private const string DisabledLocalCatalogEngines = "DisabledLocalCatalogEngines";
+
+    private static HashSet<string> DisabledLocalCatalogEngineIds() =>
+        new((RegistryService.GetString(DisabledLocalCatalogEngines) ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            StringComparer.OrdinalIgnoreCase);
+
+    internal bool IsLocalCatalogEngineEnabled(string engineId) =>
+        !DisabledLocalCatalogEngineIds().Contains(engineId);
+
+    internal void SetLocalCatalogEngineEnabled(string engineId, bool value)
+    {
+        var disabled = DisabledLocalCatalogEngineIds();
+        var changed = value ? disabled.Remove(engineId) : disabled.Add(engineId);
+        if (changed)
+            RegistryService.SetString(DisabledLocalCatalogEngines, string.Join(",", disabled));
+    }
+
     partial void OnEdgeEnabledChanged(bool value)
     {
         RegistryService.SetFlag("NoEdgeVoices", !value);

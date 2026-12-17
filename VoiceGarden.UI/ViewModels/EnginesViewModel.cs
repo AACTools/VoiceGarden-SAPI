@@ -95,11 +95,34 @@ public partial class EnginesViewModel : ObservableObject
             };
             AddItem(sherpa);
 
+            var localEngines = EngineDefinition.AvailableLocalEngines();
+
+            // Offline — engines the wrapper catalogues itself (Phonon). Their
+            // models are downloaded per voice row in the Voices tab.
+            foreach (var local in localEngines.Where(e => e.IsWrapperManaged))
+            {
+                var item = new EngineCatalogItem
+                {
+                    Id = local.EngineId,
+                    DisplayName = local.DisplayName,
+                    Description = Loc.GetString("LocalCatalogEngineDesc"),
+                    Kind = EngineKind.LocalCatalog,
+                    LocalEngine = local,
+                    IsSelected = _owner.IsLocalCatalogEngineEnabled(local.EngineId),
+                };
+                AddItem(item);
+
+                // Known languages feed the Engines filter/search.
+                foreach (var v in local.Voices)
+                    EngineCatalogItem.AddLanguageTokens(item.Languages, v.Bcp47);
+                if (item.Languages.Count > 0) item.NotifyLanguagesChanged();
+            }
+
 #if VOICEGARDEN_EXPERIMENTAL_LOCAL_ENGINES
             // Offline — GGUF engines (Qwen3-TTS local, OmniVoice local).
             // Selected = the engines' voices appear in the Voices tab; the
             // GGUFs themselves are downloaded per voice row there.
-            foreach (var local in EngineDefinition.AvailableLocalEngines())
+            foreach (var local in localEngines.Where(e => !e.IsWrapperManaged))
             {
                 var item = new EngineCatalogItem
                 {
@@ -218,6 +241,9 @@ public partial class EnginesViewModel : ObservableObject
                 break;
             case EngineKind.LocalGguf:
                 _owner.SetLocalEngineEnabled(item.Id, value);
+                break;
+            case EngineKind.LocalCatalog:
+                _owner.SetLocalCatalogEngineEnabled(item.Id, value);
                 break;
             case EngineKind.CloudFree:
                 _owner.SetEdgeEngineEnabled(value);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Win32;
 
 namespace VoiceGarden.UI.Services;
@@ -13,8 +14,12 @@ namespace VoiceGarden.UI.Services;
 ///    pipeline — qwen3-tts.cpp's loader requires these exact file names).
 ///  - omnivoice-local: Serveurperso/OmniVoice-GGUF (canonical source for the
 ///    omnivoice.cpp engine the wrapper bundles).
+///
+/// Engines the wrapper catalogues itself (rust-tts-wrapper 1.21+: Phonon)
+/// are handled alongside these without any model file, URL or engine name
+/// being listed here — see LocalEngineService.Wrapper.cs.
 /// </summary>
-public static class LocalEngineService
+public static partial class LocalEngineService
 {
     private const string TtsEngineClsid = "{013AB33B-AD1A-401C-8BEE-F6E2B046A94E}";
     private static readonly string s_tokensRoot = @"SOFTWARE\Microsoft\Speech\Voices\Tokens";
@@ -22,7 +27,42 @@ public static class LocalEngineService
 
     public sealed record EngineFile(string FileName, string? Url, long ApproxBytes);
 
-    public sealed record EngineVoice(string Id, string Bcp47, string Display);
+    public sealed record EngineVoice(string Id, string Bcp47, string Display)
+    {
+        /// <summary>
+        /// The model this voice belongs to; set only for wrapper-catalogued
+        /// engines (see <see cref="LocalEngine.Models"/>). An empty
+        /// <see cref="Id"/> stands for the model's default voice.
+        /// </summary>
+        public string? ModelId { get; init; }
+    }
+
+    /// <summary>
+    /// One model of a wrapper-catalogued engine, as the wrapper's catalogue
+    /// describes it (tts_models_json). VoiceGarden never touches its files.
+    /// </summary>
+    public sealed record LocalModel(
+        string Id,
+        string Name,
+        string Language,
+        int SampleRate,
+        double FileSizeMb,
+        string License,
+        bool Experimental)
+    {
+        /// <summary>
+        /// Whether the model was installed when the wrapper was last read —
+        /// and set by this service when it installs the model, so a voice
+        /// downloaded in this session can be promoted without a restart.
+        /// </summary>
+        public bool Installed { get; internal set; }
+    }
+
+    /// <summary>
+    /// A speakable voice the wrapper reports for an installed model
+    /// (tts_installed_voice_catalog_json).
+    /// </summary>
+    public sealed record WrapperVoice(string Id, string Name, string Language);
 
     public sealed record LocalEngine(
         string EngineId,
@@ -33,18 +73,35 @@ public static class LocalEngineService
         string? UrlOverrideEnv,
         EngineVoice[] Voices)
     {
-        /// <summary>Downloads are possible (direct URLs or override env set).</summary>
-        public bool Downloadable => !string.IsNullOrEmpty(DownloadBaseUrl) ||
+        /// <summary>
+        /// Models the wrapper itself catalogues, downloads and locates (Phonon).
+        /// Empty for the engines whose GGUFs this service downloads itself.
+        /// </summary>
+        public IReadOnlyList<LocalModel> Models { get; init; } = Array.Empty<LocalModel>();
+
+        /// <summary>Where the wrapper keeps this engine's models (wrapper-catalogued engines only).</summary>
+        public string ModelsDir { get; init; } = "";
+
+        public bool IsWrapperManaged => Models.Count > 0;
+
+        /// <summary>Downloads are possible (wrapper catalogue, direct URLs or override env set).</summary>
+        public bool Downloadable => IsWrapperManaged || !string.IsNullOrEmpty(DownloadBaseUrl) ||
             (UrlOverrideEnv != null && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(UrlOverrideEnv)));
 
         public string BaseUrl => !string.IsNullOrEmpty(DownloadBaseUrl)
             ? DownloadBaseUrl
             : (Environment.GetEnvironmentVariable(UrlOverrideEnv ?? "") ?? "").TrimEnd('/');
 
-        public string InstallDir => Path.Combine(EnginesRoot, EngineId);
+        /// <summary>
+        /// Engine folder: the wrapper's model directory for a
+        /// wrapper-catalogued engine, VoiceGarden's download folder otherwise.
+        /// </summary>
+        public string InstallDir => IsWrapperManaged ? ModelsDir : Path.Combine(EnginesRoot, EngineId);
 
-        /// <summary>Rough download size across all files (UI display only).</summary>
-        public string ApproxSizeText => EngineId == "omnivoice-local" ? "≈1.3 GB" : "≈1.6 GB";
+        /// <summary>Download size across the models (UI display only).</summary>
+        public string ApproxSizeText => IsWrapperManaged
+            ? $"{Models.Sum(m => m.FileSizeMb):F0} MB"
+            : EngineId == "omnivoice-local" ? "≈1.3 GB" : "≈1.6 GB";
 
         public (string url, string fileName, long bytes)[] FileDownloads() =>
             FileNames.Select(f => ($"{BaseUrl}/{f}", f, ApproxFileSizeBytes)).ToArray();
@@ -173,9 +230,24 @@ public static class LocalEngineService
     /// All files needed to USE the engine are on disk. The qwen3 loader
     /// accepts either talker quantization (prefers q8_0, falls back to f16),
     /// so an existing f16 install counts — no forced 1.3 GB re-download.
+    /// For a wrapper-catalogued engine: at least one of its models is installed.
     /// </summary>
-    public static bool IsInstalled(LocalEngine engine)
+    public static bool IsInstalled(LocalEngine engine) => IsInstalled(engine, null);
+
+    /// <summary>
+    /// Everything needed to USE <paramref name="voice"/> is in place: the
+    /// engine's files on disk (its voices share them), or — for a
+    /// wrapper-catalogued engine — the voice's model, per the last snapshot
+    /// read from the wrapper (see FromWrapper).
+    /// </summary>
+    public static bool IsInstalled(LocalEngine engine, EngineVoice? voice)
     {
+        if (engine.IsWrapperManaged)
+        {
+            var modelId = voice?.ModelId;
+            return engine.Models.Any(m => m.Installed
+                && (modelId == null || m.Id.Equals(modelId, StringComparison.OrdinalIgnoreCase)));
+        }
         if (engine.EngineId == "qwen3-local")
         {
             return File.Exists(Path.Combine(engine.InstallDir, "qwen3-tts-tokenizer-f16.gguf"))
@@ -193,6 +265,16 @@ public static class LocalEngineService
         IProgress<(int percent, string status)>? progress = null,
         HttpClient? http = null)
     {
+        if (engine.IsWrapperManaged)
+        {
+            // Nothing for VoiceGarden to fetch: the wrapper downloads and
+            // verifies each model through its own catalogue.
+            foreach (var model in engine.Models.Where(m => !m.Installed))
+                await DownloadModelAsync(engine, model, progress);
+            progress?.Report((100, "Done"));
+            return;
+        }
+
         if (!engine.Downloadable)
         {
             throw new InvalidOperationException(
@@ -348,10 +430,19 @@ public static class LocalEngineService
         }
     }
 
+    /// <summary>VoiceGardenConfig value naming the wrapper catalogue model behind a token; the adapter opens it with tts_create_for_model.</summary>
+    public const string ModelIdName = "ModelId";
+
+    /// <summary>Model sample rate in Hz. The one DWORD in VoiceGardenConfig — the adapter reads it with ISpDataKey::GetDWORD.</summary>
+    public const string SampleRateName = "SampleRate";
+
     /// <summary>Pure mapping used when writing a token — unit-testable.</summary>
     public static (string friendlyName, Dictionary<string, string> config, Dictionary<string, string> attributes)
         BuildTokenValues(LocalEngine engine, EngineVoice voice, string installDir)
     {
+        if (engine.IsWrapperManaged)
+            return BuildWrapperTokenValues(engine, voice);
+
         var config = new Dictionary<string, string>
         {
             ["EngineType"] = engine.EngineId,
@@ -387,6 +478,52 @@ public static class LocalEngineService
         return (friendly, config, attributes);
     }
 
+    private static (string friendlyName, Dictionary<string, string> config, Dictionary<string, string> attributes)
+        BuildWrapperTokenValues(LocalEngine engine, EngineVoice voice)
+    {
+        var model = engine.Models.FirstOrDefault(m => m.Id.Equals(voice.ModelId, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException($"{engine.EngineId}: voice '{voice.Id}' has no catalogued model");
+
+        // EngineType + ModelId is all the adapter needs: it creates the engine
+        // with tts_create_for_model and the wrapper resolves the model's files.
+        var config = new Dictionary<string, string>
+        {
+            ["EngineType"] = engine.EngineId,
+            [ModelIdName] = model.Id,
+        };
+        if (!string.IsNullOrEmpty(voice.Id)) config["Voice"] = voice.Id; // empty = the model's default voice
+        if (model.SampleRate > 0)
+            config[SampleRateName] = model.SampleRate.ToString(CultureInfo.InvariantCulture);
+
+        var locale = voice.Bcp47.Contains('-') ? voice.Bcp47 : DefaultLocaleFor(voice.Bcp47);
+        var attributes = new Dictionary<string, string>
+        {
+            ["Name"] = voice.Display,
+            ["Gender"] = "Neutral",
+            ["Age"] = "Adult",
+            ["Locale"] = locale,
+            ["Vendor"] = engine.Vendor,
+            ["VoiceGardenType"] = "Local;Offline",
+        };
+        return (voice.Display, config, attributes);
+    }
+
+    /// <summary>
+    /// SAPI token key for one local voice — used under both token roots, and
+    /// by the Voices tab to recognise a voice that is already installed.
+    /// A wrapper-catalogued model with a single voice, or one that is not
+    /// installed yet, owns its model's key, so the key does not change when
+    /// the wrapper first reports the voice's real id.
+    /// </summary>
+    public static string TokenName(LocalEngine engine, EngineVoice voice)
+    {
+        if (voice.ModelId is not { } modelId) return $"Local-{engine.EngineId}-{voice.Id}";
+        var modelVoices = engine.Voices.Count(v => v.ModelId?.Equals(modelId, StringComparison.OrdinalIgnoreCase) == true);
+        return modelVoices <= 1 || voice.Id.Length == 0
+            ? $"Local-{engine.EngineId}-{modelId}"
+            : $"Local-{engine.EngineId}-{modelId}-{voice.Id}";
+    }
+
     private static string DefaultLocaleFor(string bcp47) => bcp47 switch
     {
         "en" => "en-US",
@@ -408,8 +545,8 @@ public static class LocalEngineService
     /// </summary>
     public static bool Promote(LocalEngine engine, EngineVoice voice)
     {
-        if (!IsInstalled(engine)) return false;
-        var tokenName = $"Local-{engine.EngineId}-{voice.Id}";
+        if (!IsInstalled(engine, voice)) return false;
+        var tokenName = TokenName(engine, voice);
         var (friendly, config, attributes) = BuildTokenValues(engine, voice, engine.InstallDir);
 
         try
@@ -429,11 +566,11 @@ public static class LocalEngineService
     /// </summary>
     public static int PromoteElevated(LocalEngine engine, EngineVoice voice)
     {
-        if (!IsInstalled(engine)) return -3;
+        if (!IsInstalled(engine, voice)) return -3;
         if (Promote(engine, voice)) return 0;
 
         var (friendly, config, attributes) = BuildTokenValues(engine, voice, engine.InstallDir);
-        var tokenName = $"Local-{engine.EngineId}-{voice.Id}";
+        var tokenName = TokenName(engine, voice);
         var langId = SapiLanguage.TryResolve(attributes.GetValueOrDefault("Locale", "en-US"), out _, out var id) ? id : "409";
 
         var lines = new List<string> { "Windows Registry Editor Version 5.00", "" };
@@ -444,7 +581,9 @@ public static class LocalEngineService
             lines.Add($"\"CLSID\"=\"{TtsEngineClsid}\"");
             lines.Add($"[HKEY_LOCAL_MACHINE\\{root}\\{tokenName}\\VoiceGardenConfig]");
             foreach (var (key, value) in config)
-                lines.Add($"\"{key}\"=\"{RegEscape(value)}\"");
+                lines.Add(TryAsDword(key, value, out var dword)
+                    ? $"\"{key}\"=dword:{dword:X8}"
+                    : $"\"{key}\"=\"{RegEscape(value)}\"");
             lines.Add($"[HKEY_LOCAL_MACHINE\\{root}\\{tokenName}\\Attributes]");
             foreach (var (key, value) in attributes)
                 lines.Add($"\"{key}\"=\"{RegEscape(value)}\"");
@@ -469,7 +608,11 @@ public static class LocalEngineService
                 CreateNoWindow = true,
             };
             var p = System.Diagnostics.Process.Start(psi);
-            p?.WaitForExit(15000);
+            // No time limit: the user answers the UAC prompt in their own
+            // time, and the .reg file deleted below must still be there when
+            // reg.exe reads it. A timed-out wait threw from ExitCode and
+            // removed the file under the open prompt.
+            p?.WaitForExit();
             return p?.ExitCode ?? -1;
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
@@ -485,14 +628,24 @@ public static class LocalEngineService
     private static string RegEscape(string value) =>
         value.Replace("\\", "\\\\").Replace("\"", "\\\"");
 
+    /// <summary>Sample rate is the one DWORD in VoiceGardenConfig; every other value is a string.</summary>
+    private static bool TryAsDword(string key, string value, out int dword)
+    {
+        dword = 0;
+        return key == SampleRateName
+            && int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out dword);
+    }
+
     /// <summary>Promote every voice of every installed engine. (promote-all)</summary>
     public static (int promoted, int failed) PromoteAll(IEnumerable<LocalEngine> engines)
     {
         int promoted = 0, failed = 0;
-        foreach (var engine in engines.Where(IsInstalled))
+        foreach (var engine in engines)
         {
             foreach (var voice in engine.Voices)
             {
+                // A voice whose model is not downloaded has nothing to promote.
+                if (!IsInstalled(engine, voice)) continue;
                 if (Promote(engine, voice)) promoted++;
                 else failed++;
             }
@@ -509,7 +662,13 @@ public static class LocalEngineService
         token.SetValue("CLSID", TtsEngineClsid, RegistryValueKind.String);
 
         using var cfg = token.CreateSubKey("VoiceGardenConfig");
-        foreach (var (key, value) in config) cfg.SetValue(key, value, RegistryValueKind.String);
+        foreach (var (key, value) in config)
+        {
+            if (TryAsDword(key, value, out var dword))
+                cfg.SetValue(key, dword, RegistryValueKind.DWord);
+            else
+                cfg.SetValue(key, value, RegistryValueKind.String);
+        }
 
         using var attrs = token.CreateSubKey("Attributes");
         foreach (var (key, value) in attributes) attrs.SetValue(key, value, RegistryValueKind.String);

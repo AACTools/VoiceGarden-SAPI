@@ -63,8 +63,8 @@ public partial class VoiceEntry : ObservableObject
 
     public string TokenName => Kind == AggregatedVoiceKind.Clone ? Id : IsSherpa
         ? $"Sherpa-{Id}"
-        : IsLocalGguf
-            ? $"Local-{EngineId}-{Id}"
+        : IsLocalGguf && LocalEngine is { } local && LocalVoice is { } localVoice
+            ? LocalEngineService.TokenName(local, localVoice)
             : $"Cloud-{EngineId}-{Id}".Replace("/", "_").Replace("\\", "_");
 
     public bool CanPreview => (IsSherpa || IsLocalGguf) ? IsDownloaded : true;
@@ -107,6 +107,9 @@ public partial class VoiceEntry : ObservableObject
                 if (!string.IsNullOrEmpty(cm.MinSherpaOnnxVersion)) parts.Add($"Needs sherpa-onnx {MinVersionText(cm)}+");
                 if (cm.Deprecated == true) parts.Add("Deprecated upstream — inference keeps working");
             }
+            if (LocalVoice?.ModelId is { } localModelId
+                && LocalEngine?.Models.FirstOrDefault(m => m.Id.Equals(localModelId, StringComparison.OrdinalIgnoreCase)) is { License.Length: > 0 } lm)
+                parts.Add($"Licence: {lm.License}");
             return string.Join(" | ", parts);
         }
     }
@@ -245,7 +248,7 @@ public partial class VoicesViewModel : ObservableObject
                     case EngineKind.OfflineModel:
                         await LoadSherpaEntries(notes);
                         break;
-                    case EngineKind.LocalGguf:
+                    case EngineKind.LocalGguf or EngineKind.LocalCatalog:
                         if (engine.LocalEngine is { } local)
                             LoadLocalEngineEntries(local);
                         break;
@@ -332,26 +335,36 @@ public partial class VoicesViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Local GGUF engine voices. All voices of one engine share the same
-    /// downloaded files, so IsDownloaded reflects the engine install state.
+    /// Local engine voices. The voices of a hand-downloaded engine share one
+    /// set of files, so IsDownloaded reflects the engine install state. A
+    /// wrapper-catalogued engine is re-read from the wrapper first, so the
+    /// rows show what is installed now — including the real voices of a model
+    /// installed since the Engines tab was built.
     /// </summary>
     private void LoadLocalEngineEntries(LocalEngineService.LocalEngine engine)
     {
-        var installed = LocalEngineService.IsInstalled(engine);
+        if (engine.IsWrapperManaged)
+            engine = LocalEngineService.FromWrapper(engine.EngineId) ?? engine;
+
+        var engineName = engine.IsWrapperManaged
+            ? engine.DisplayName
+            : Loc.GetString(engine.EngineId == "qwen3-local"
+                ? "Qwen3LocalEngineName" : "OmniVoiceLocalEngineName");
         foreach (var voice in engine.Voices)
         {
+            var model = engine.Models.FirstOrDefault(m => m.Id.Equals(voice.ModelId, StringComparison.OrdinalIgnoreCase));
             AllVoices.Add(new VoiceEntry
             {
                 Kind = AggregatedVoiceKind.LocalGguf,
                 EngineId = engine.EngineId,
-                EngineName = Loc.GetString(engine.EngineId == "qwen3-local"
-                    ? "Qwen3LocalEngineName" : "OmniVoiceLocalEngineName"),
+                EngineName = engineName,
                 Id = voice.Id,
                 Name = voice.Display,
                 Language = voice.Bcp47,
+                SampleRate = model is { SampleRate: > 0 } ? model.SampleRate : 24000,
                 LocalEngine = engine,
                 LocalVoice = voice,
-                IsDownloaded = installed,
+                IsDownloaded = LocalEngineService.IsInstalled(engine, voice),
             });
         }
     }
@@ -549,32 +562,39 @@ public partial class VoicesViewModel : ObservableObject
             {
                 var engine = voice.LocalEngine!;
                 var voiceId = voice.Id;
+                var modelId = voice.LocalVoice?.ModelId;
+                var sampleRate = voice.SampleRate > 0 ? voice.SampleRate : 24000;
                 var installDir = engine.InstallDir;
                 var audio = await Task.Run(() =>
                 {
-                    var creds = engine.EngineId == "qwen3-local"
-                        ? new Dictionary<string, string> { ["modelsDir"] = installDir }
-                        : new Dictionary<string, string>
-                        {
-                            ["modelPath"] = Path.Combine(installDir, "omnivoice-base-Q8_0.gguf"),
-                            ["codecPath"] = Path.Combine(installDir, "omnivoice-tokenizer-F32.gguf"),
-                            // Match the installed voice's 16 steps; the wrapper
-                            // default is 32, which doubles preview generation time.
-                            ["numSteps"] = "16",
-                        };
-                    if (_previewEngine != engine.EngineId || _localPreview == null)
+                    // One cached context per engine + model: a catalogued
+                    // model's context is bound to that model.
+                    var previewKey = engine.EngineId + "\n" + (modelId ?? "");
+                    if (_previewEngine != previewKey || _localPreview == null)
                     {
                         ReleaseLocalPreview();
-                        _localPreview = new RustTtsWrapper.TtsClient(engine.EngineId, creds);
-                        _previewEngine = engine.EngineId;
+                        // A catalogued model: the wrapper resolves its files.
+                        _localPreview = engine.IsWrapperManaged
+                            ? RustTtsWrapper.TtsClient.CreateForModel(engine.EngineId, modelId!)
+                            : new RustTtsWrapper.TtsClient(engine.EngineId, engine.EngineId == "qwen3-local"
+                                ? new Dictionary<string, string> { ["modelsDir"] = installDir }
+                                : new Dictionary<string, string>
+                                {
+                                    ["modelPath"] = Path.Combine(installDir, "omnivoice-base-Q8_0.gguf"),
+                                    ["codecPath"] = Path.Combine(installDir, "omnivoice-tokenizer-F32.gguf"),
+                                    // Match the installed voice's 16 steps; the wrapper
+                                    // default is 32, which doubles preview generation time.
+                                    ["numSteps"] = "16",
+                                });
+                        _previewEngine = previewKey;
                     }
-                    _localPreview.SetVoice(voiceId);
+                    if (!string.IsNullOrEmpty(voiceId)) _localPreview.SetVoice(voiceId); // empty = the model's default voice
                     return _localPreview.SynthToBytes("Hello, this is a local voice preview.");
                 });
 
                 if (audio.Length > 0)
                 {
-                    AudioPreview.PlayPcm(audio, 24000, "vg_localgguf_");
+                    AudioPreview.PlayPcm(audio, sampleRate, "vg_localgguf_");
                     StatusText = Loc.GetString("PreviewingVoice", voice.Name);
                 }
                 else
@@ -737,14 +757,19 @@ public partial class VoicesViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Download a local GGUF engine's models. All voices of the engine share
-    /// the files, so progress AND the in-flight state mirror onto every
-    /// sibling row (their Download buttons disable for the duration too).
+    /// Download a local engine's models. The voices of a hand-downloaded
+    /// engine share every file; the voices of a wrapper-catalogued engine
+    /// share only their model's. Progress AND the in-flight state mirror
+    /// onto every sibling row (their Download buttons disable for the
+    /// duration too).
     /// </summary>
     private async Task DownloadLocalEngine(VoiceEntry voice)
     {
         var engine = voice.LocalEngine!;
-        var siblings = AllVoices.Where(v => v.IsLocalGguf && v.EngineId == engine.EngineId).ToList();
+        var modelId = voice.LocalVoice?.ModelId;
+        var siblings = AllVoices
+            .Where(v => v.IsLocalGguf && v.EngineId == engine.EngineId && v.LocalVoice?.ModelId == modelId)
+            .ToList();
         foreach (var s in siblings)
         {
             s.IsDownloading = true;
@@ -764,7 +789,16 @@ public partial class VoicesViewModel : ObservableObject
                 }
             });
 
-            await LocalEngineService.DownloadAsync(engine, (IProgress<(int, string)>)progress);
+            if (engine.IsWrapperManaged)
+            {
+                var model = engine.Models.FirstOrDefault(m => m.Id.Equals(modelId, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new InvalidOperationException($"{engine.EngineId}: no catalogued model '{modelId}'");
+                await LocalEngineService.DownloadModelAsync(engine, model, (IProgress<(int, string)>)progress);
+            }
+            else
+            {
+                await LocalEngineService.DownloadAsync(engine, (IProgress<(int, string)>)progress);
+            }
             foreach (var sibling in siblings)
             {
                 sibling.IsDownloaded = true;

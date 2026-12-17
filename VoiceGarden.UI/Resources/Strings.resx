@@ -442,6 +442,9 @@
   <data name="OmniVoiceLocalEngineDesc" xml:space="preserve">
     <value>Offline speech in 600+ languages with voice cloning from a reference clip. GGUF models (~1.3 GB) are downloaded when you install a voice.</value>
   </data>
+  <data name="LocalCatalogEngineDesc" xml:space="preserve">
+    <value>Offline speech that runs on this device. Models are downloaded and managed by the speech engine when you install a voice.</value>
+  </data>
   <data name="SherpaOnnxEngineDesc" xml:space="preserve">
     <value>Offline neural voices in many languages. Best for reliability and privacy — works without an account or internet once downloaded.</value>
   </data>

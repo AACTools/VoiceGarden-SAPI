@@ -93,6 +93,8 @@ bool Loader::Initialize() {
     // Resolve all function pointers
     bool ok = true;
     ok &= GetFunc("tts_create", create);
+    // Optional: only in v1.21+ — used for catalogued local models (phonon, pocket, etc.)
+    GetFunc("tts_create_for_model", createForModel);
     ok &= GetFunc("tts_destroy", destroy);
     ok &= GetFunc("tts_speak", speak);
     ok &= GetFunc("tts_speak_ssml", speakSsml);

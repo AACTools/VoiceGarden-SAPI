@@ -299,12 +299,24 @@ public static partial class CliDispatcher
         };
     }
 
+    /// <summary>
+    /// Local engines the CLI manages: the wrapper-catalogued ones (Phonon)
+    /// always; the hand-downloaded GGUF engines only in experimental builds,
+    /// because the adapter of a standard build rejects their tokens.
+    /// </summary>
+    private static IEnumerable<Services.LocalEngineService.LocalEngine> CliLocalEngines()
+    {
+        foreach (var engine in Models.EngineDefinition.AvailableLocalEngines())
+        {
+#if !VOICEGARDEN_EXPERIMENTAL_LOCAL_ENGINES
+            if (!engine.IsWrapperManaged) continue;
+#endif
+            yield return engine;
+        }
+    }
+
     private static int RunLocalEngines(string[] args)
     {
-#if !VOICEGARDEN_EXPERIMENTAL_LOCAL_ENGINES
-        Console.Error.WriteLine("Experimental local engines are disabled in this build.");
-        return 1;
-#else
         if (args.Length < 2)
         {
             Console.WriteLine("Usage: localengines <list|download|promote-all|promote <engine> [voice]>");
@@ -320,13 +332,23 @@ public static partial class CliDispatcher
             "promote" => RunLocalEnginesPromote(args),
             _ => UnknownCommand($"localengines {sub}")
         };
-#endif
     }
 
     private static int RunLocalEnginesList()
     {
-        foreach (var engine in Models.EngineDefinition.AvailableLocalEngines())
+        foreach (var engine in CliLocalEngines())
         {
+            if (engine.IsWrapperManaged)
+            {
+                // The wrapper owns the files: report its catalogue, not ours.
+                var anyInstalled = Services.LocalEngineService.IsInstalled(engine);
+                Console.WriteLine($"{engine.EngineId,-16} {engine.DisplayName}: {(anyInstalled ? "INSTALLED" : "not installed")} ({engine.Models.Count(m => m.Installed)}/{engine.Models.Count} models)");
+                foreach (var m in engine.Models)
+                    Console.WriteLine($"    {(m.Installed ? "[ok] " : "[  ] ")}{m.Id,-20} {m.FileSizeMb,5:F0} MB  {m.License,-14} {m.Name}");
+                Console.WriteLine($"    voices: {string.Join(", ", engine.Voices.Select(v => string.IsNullOrEmpty(v.Id) ? $"{v.ModelId} (default)" : v.Id))}");
+                continue;
+            }
+
             var installed = Services.LocalEngineService.IsInstalled(engine);
             Console.WriteLine($"{engine.EngineId,-16} {(installed ? "INSTALLED" : (engine.Downloadable ? "not installed" : "no download source"))}");
             foreach (var f in engine.FileNames)
@@ -343,16 +365,19 @@ public static partial class CliDispatcher
     {
         if (args.Length < 3)
         {
-            Console.Error.WriteLine("Error: engine ID required. Usage: localengines download <qwen3-local|omnivoice-local>");
+            Console.Error.WriteLine("Error: engine ID required. Usage: localengines download <engine-id>  (see: localengines list)");
             return 1;
         }
-        var engine = Models.EngineDefinition.AvailableLocalEngines().FirstOrDefault(engine => engine.EngineId.Equals(args[2], StringComparison.OrdinalIgnoreCase));
+        var engine = CliLocalEngines().FirstOrDefault(engine => engine.EngineId.Equals(args[2], StringComparison.OrdinalIgnoreCase));
         if (engine == null)
         {
-            Console.Error.WriteLine($"Unknown local engine '{args[2]}'. Available: {string.Join(", ", Models.EngineDefinition.AvailableLocalEngines().Select(e => e.EngineId))}");
+            Console.Error.WriteLine($"Unknown local engine '{args[2]}'. Available: {string.Join(", ", CliLocalEngines().Select(e => e.EngineId))}");
             return 1;
         }
-        Console.WriteLine($"Downloading {engine.EngineId} ({engine.FileNames.Length} GGUFs)...");
+        var what = engine.IsWrapperManaged
+            ? $"{engine.Models.Count} model(s) through the speech engine's catalogue"
+            : $"{engine.FileNames.Length} GGUFs";
+        Console.WriteLine($"Downloading {engine.EngineId} ({what})...");
         var progress = new Progress<(int percent, string status)>(p => Console.WriteLine($"  {p.percent,3}%  {p.status}"));
         Services.LocalEngineService.DownloadAsync(engine, progress).GetAwaiter().GetResult();
         Console.WriteLine("Done");
@@ -361,7 +386,7 @@ public static partial class CliDispatcher
 
     private static int RunLocalEnginesPromoteAll()
     {
-        var (promoted, failed) = Services.LocalEngineService.PromoteAll(Models.EngineDefinition.AvailableLocalEngines());
+        var (promoted, failed) = Services.LocalEngineService.PromoteAll(CliLocalEngines());
         Console.WriteLine($"Promoted {promoted} local-engine voice(s), failed {failed}");
         return failed > 0 ? 1 : 0;
     }
@@ -373,7 +398,7 @@ public static partial class CliDispatcher
             Console.Error.WriteLine("Usage: localengines promote <engine> [voice-id]");
             return 1;
         }
-        var engine = Models.EngineDefinition.AvailableLocalEngines().FirstOrDefault(engine => engine.EngineId.Equals(args[2], StringComparison.OrdinalIgnoreCase));
+        var engine = CliLocalEngines().FirstOrDefault(engine => engine.EngineId.Equals(args[2], StringComparison.OrdinalIgnoreCase));
         if (engine == null)
         {
             Console.Error.WriteLine($"Unknown local engine '{args[2]}'");
@@ -392,7 +417,7 @@ public static partial class CliDispatcher
             Console.Error.WriteLine("Promotion failed (engine installed? admin rights?)");
             return 1;
         }
-        Console.WriteLine($"Promoted Local-{engine.EngineId}-{voice.Id}");
+        Console.WriteLine($"Promoted {Services.LocalEngineService.TokenName(engine, voice)}");
         return 0;
     }
 

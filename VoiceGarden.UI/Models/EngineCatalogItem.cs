@@ -16,6 +16,8 @@ public enum EngineKind
     CloudFree,
     /// <summary>Local GGUF-based offline engine (Qwen3-TTS / OmniVoice).</summary>
     LocalGguf,
+    /// <summary>Offline engine whose models rust-tts-wrapper catalogues and installs itself (Phonon).</summary>
+    LocalCatalog,
 }
 
 /// <summary>
@@ -30,7 +32,7 @@ public partial class EngineCatalogItem : ObservableObject
     public string Description { get; init; } = "";
     public EngineKind Kind { get; init; }
 
-    public bool IsOffline => Kind is EngineKind.OfflineModel or EngineKind.LocalGguf;
+    public bool IsOffline => Kind is EngineKind.OfflineModel or EngineKind.LocalGguf or EngineKind.LocalCatalog;
     public bool IsExperimental => Kind == EngineKind.LocalGguf;
     public bool NeedsCredentials => Kind == EngineKind.CloudCreds;
 
