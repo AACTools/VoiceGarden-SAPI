@@ -1,5 +1,36 @@
 # Release Notes
 
+## What's New in v0.8.0
+
+Phonon, a small offline voice that runs on the device, and rust-tts-wrapper 1.21.4.
+
+### Phonon Offline Voice
+- **Phonon 31m (English) is a new offline voice** — Voices tab → Download (65 MB) → Install, the same as any other voice. No account, no key, and no internet once it is downloaded
+- The speech runtime downloads, checks and keeps the model itself, in `%USERPROFILE%\.rust-tts-wrapper\phonon`. VoiceGarden holds no file list or download address for it, so a model the runtime adds later appears without an app update
+- **The other 15 Phonon models (40m) are not offered.** The runtime flags them experimental, and they are CC-BY-NC, a licence that does not allow commercial use. Phonon 31m is Apache-2.0
+- From the command line, `voicegarden localengines list` shows the model and its install state; `download phonon` and `promote phonon` do the same as the app
+
+### Voice Engines Tab
+- **An engine counts as local when the speech runtime says it works without internet.** The app used to keep a list of its own, and Phonon was not on it: it would have turned up under Configure Credentials, asking for a "key" that is really a model folder
+
+### Speech Runtime
+- **rust-tts-wrapper 1.18.2 → 1.21.4** — adds the Phonon engine; 1.21.4 also puts it in the 32-bit runtime
+- The adapter opens a Phonon voice by model name and lets the runtime find its files, so an installed voice records no paths
+
+### Fixes
+- **Uninstall removes the voice when the app runs without administrator permission** — started with `--no-elevate`, or from the command line (`voicegarden unpromote`). It reported "Removed" without removing anything, and the voice stayed in every SAPI app
+- **The administrator prompt for installing a voice can take as long as you need** — for cloud and Phonon voices. Installing failed if the prompt was not answered within 15 seconds
+
+### Not in This Release
+- **Phonon in languages other than English** — only the 40m models exist for those, see above
+- **Other administrator prompts still time out** — installing a Sherpa-ONNX model or a cloned voice, and registering the adapter, give up after 30 to 60 seconds without an answer
+- Pointing a voice at a Phonon checkpoint folder of your own works through a hand-written voice token, but the app has no screen for it
+- Qwen3-TTS local and OmniVoice local stay off in this installer, as in v0.7.0
+- floravox is not supported
+- The Phonon text in the Engines tab is English-only in this release; it falls back to English in other languages
+
+---
+
 ## What's New in v0.7.1
 
 Three fixes: offline voices play at their right speed, word events arrive word by word, and the command line shows its output. rust-tts-wrapper 1.18.2.

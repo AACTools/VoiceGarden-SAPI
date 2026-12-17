@@ -2,7 +2,7 @@
 
 > Forked from [NaturalVoiceSAPIAdapter](https://github.com/gexgd0419/NaturalVoiceSAPIAdapter). Developed at [AACTools/VoiceGarden-SAPI](https://github.com/AACTools/VoiceGarden-SAPI).
 
-A [SAPI 5 text-to-speech engine][1] that connects **24 TTS engines** to any Windows application that supports SAPI voices — including Grid 3, Mind Express, Balabolka, Clicker, and any software using `System.Speech`.
+A [SAPI 5 text-to-speech engine][1] that connects **26 TTS engines** to any Windows application that supports SAPI voices — including Grid 3, Mind Express, Balabolka, Clicker, and any software using `System.Speech`.
 
 Powered by [rust-tts-wrapper](https://github.com/AACTools/rust-tts-wrapper) for all synthesis, voice listing, and word boundary events.
 
@@ -11,10 +11,11 @@ Powered by [rust-tts-wrapper](https://github.com/AACTools/rust-tts-wrapper) for 
 | Category | Engines | Cloud? |
 |----------|---------|--------|
 | **Offline neural** | SherpaOnnx (Kokoro, Piper, MMS, VITS, Matcha, Kitten) | No — fully local |
+| **Offline on-device** | Phonon (Phonon 31m, English, 65 MB) | No — model downloaded by the speech runtime on demand |
 | **Offline LLM-based** | Qwen3-TTS local (10 languages + zero-shot reference audio), OmniVoice local (600+ languages, voice cloning) | No — GGUF models downloaded on demand* |
 | **Microsoft** | Azure Cognitive Services, Edge browser voices (credential-free) | Yes |
 | **Cloud TTS** | OpenAI, Google Cloud, AWS Polly, ElevenLabs, Cartesia, Deepgram | Yes |
-| **More cloud** | Watson, PlayHT, Wit.ai, Gemini, Hume AI, xAI Grok, Fish Audio, Mistral, Murf, Unreal Speech, Resemble, Uplift AI, Models Lab | Yes |
+| **More cloud** | Watson, PlayHT, Wit.ai, Gemini, Qwen (Alibaba Cloud), Hume AI, xAI Grok, Fish Audio, Mistral, Murf, Unreal Speech, Resemble, Uplift AI, Models Lab | Yes |
 
 All engines support **word boundary events** for word highlighting in AAC software (Azure/Google report real timings, the rest audio-scaled estimates). SSML bookmarks from cloud engines fire as real `SPEI_TTSBOOKMARK` events.
 
@@ -41,8 +42,9 @@ cd "$env:ProgramFiles(x86)\VoiceGardenSAPI"
 .\voicegarden models promote-all        # promote all models to SAPI (needs admin)
 .\voicegarden promote --engine google --voice en-US-Wavenet-D --key API_KEY
 .\voicegarden validate --engine azure --voice en-US-JennyNeural --key KEY --region uksouth
-.\voicegarden localengines list                          # GGUF engines + install state
-.\voicegarden localengines download qwen3-local          # download GGUFs from HuggingFace
+.\voicegarden localengines list                          # offline engines + model install state
+.\voicegarden localengines download phonon               # download a Phonon model (speech runtime's catalogue)
+.\voicegarden localengines promote phonon                # promote its voice to SAPI (needs admin)
 .\voicegarden localengines promote-all                   # promote voices to SAPI (needs admin)
 .\voicegarden clones targets                              # models on this machine that can clone
 .\voicegarden clones create Mum kyutai-en-pocket-tts-int8 mum.wav --install   # clone + install (needs admin)
@@ -55,9 +57,17 @@ it is a windowed program, so PowerShell returns to the prompt straight away and 
 arrives a moment later. Piping it (`.\VoiceGarden.UI.exe status | Out-Host`) makes PowerShell
 wait. In scripts, pipe the output or use `voicegarden`, so the exit code is the command's.
 
+### Phonon (offline)
+
+`localengines` manages the offline engines the speech runtime catalogues itself (rust-tts-wrapper 1.21+):
+- **phonon** — Phonon 31m (English), Apache-2.0, 65 MB. The runtime downloads, verifies and keeps the model in `%USERPROFILE%\.rust-tts-wrapper\phonon`; VoiceGarden lists no files or URLs of its own for it, so a model the runtime adds later appears without an app update
+- The 40m models for 15 more languages are not offered: the runtime flags them experimental, and they are CC-BY-NC (no commercial use)
+
+Installing a voice writes a `Local-phonon-<model>` SAPI token that carries only `EngineType` and `ModelId`. The adapter opens it with the runtime's `tts_create_for_model`, so the runtime resolves the model's files.
+
 ### Local GGUF engines (Qwen3-TTS, OmniVoice)
 
-`localengines` manages the GGUF-based offline engines (rust-tts-wrapper 1.6.5+, **experimental**: only in builds made with `-p:EnableExperimentalLocalEngines=true`):
+`localengines` also manages the GGUF-based offline engines (rust-tts-wrapper 1.6.5+, **experimental**: only in builds made with `-p:EnableExperimentalLocalEngines=true`):
 - **qwen3-local** — Qwen3-TTS 0.6B (10 languages, default timbre; clones from a reference WAV + transcript). Models from [willwade/qwen3-tts-0.6b-gguf](https://huggingface.co/willwade/qwen3-tts-0.6b-gguf). CPU-heavy; speed varies a lot by machine (q8 is roughly half the weight of f16)
 - **omnivoice-local** — 600+ languages. Models from [Serveurperso/OmniVoice-GGUF](https://huggingface.co/Serveurperso/OmniVoice-GGUF). Cloning is not available through the wrapper's C ABI yet ([rust-tts-wrapper#166](https://github.com/AACTools/rust-tts-wrapper/issues/166))
 
