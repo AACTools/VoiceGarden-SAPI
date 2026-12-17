@@ -43,7 +43,8 @@ cd "$env:ProgramFiles(x86)\VoiceGardenSAPI"
 .\voicegarden promote --engine google --voice en-US-Wavenet-D --key API_KEY
 .\voicegarden validate --engine azure --voice en-US-JennyNeural --key KEY --region uksouth
 .\voicegarden localengines list                          # offline engines + model install state
-.\voicegarden localengines download phonon               # download a Phonon model (speech runtime's catalogue)
+.\voicegarden localengines download phonon               # the voices that need no token
+.\voicegarden localengines download phonon phonon-31m-en # one named model
 .\voicegarden localengines promote phonon                # promote its voice to SAPI (needs admin)
 .\voicegarden localengines promote-all                   # promote voices to SAPI (needs admin)
 .\voicegarden clones targets                              # models on this machine that can clone
@@ -61,7 +62,7 @@ wait. In scripts, pipe the output or use `voicegarden`, so the exit code is the 
 
 `localengines` manages the offline engines the speech runtime catalogues itself (rust-tts-wrapper 1.21+):
 - **phonon** — Phonon 31m (English), Apache-2.0, 65 MB. The runtime downloads, verifies and keeps the model in `%USERPROFILE%\.rust-tts-wrapper\phonon`; VoiceGarden lists no files or URLs of its own for it, so a model the runtime adds later appears without an app update
-- **15 more languages (Phonon 40m)** are gated on Hugging Face and are CC-BY-NC 4.0 (non-commercial). They are listed once a Hugging Face token is entered for Phonon on the Credentials tab — an optional credential, the English model needs none — or `HF_TOKEN` is set in the environment. The runtime reads the token from the process environment, so VoiceGarden lends it the stored one for the download only. The Hugging Face account must also have accepted each model's terms on its page; if it has not, the download stops with the runtime's message
+- **15 more voices (Phonon 40m: 14 languages, and a second English one)** are gated on Hugging Face and are CC-BY-NC 4.0 (non-commercial). They are listed once a Hugging Face token is entered for Phonon on the Credentials tab — an optional credential, the first voice needs none — or `HF_TOKEN` is set in the environment. The runtime reads the token from the process environment, so VoiceGarden lends it the stored one for the download only. The Hugging Face account must also have accepted each model's terms on its page; if it has not, the download stops with the runtime's message. On the command line a gated model is downloaded only when it is named (`localengines download phonon phonon-40m-de`); `download phonon` alone takes the ones that need no token
 
 Installing a voice writes a `Local-phonon-<model>` SAPI token carrying `EngineType`, `ModelId`, the model's sample rate and — once the model is installed — the voice id. Never a path, never a token. The adapter opens it with the runtime's `tts_create_for_model`, so the runtime resolves the model's files. A token that does carry other credentials (a `Key`, a model path) is opened with those, whatever else it names.
 
