@@ -2,13 +2,13 @@
 
 ## What's New in v0.8.0
 
-Phonon, a small offline voice that runs on the device — English straight away, and 15 more voices with a Hugging Face token — and rust-tts-wrapper 1.21.4.
+Phonon, a small offline voice that runs on the device — English straight away, and 13 more voices with a Hugging Face token — and rust-tts-wrapper 1.21.4.
 
 ### Phonon Offline Voice
 - **Phonon 31m (English) is a new offline voice** — Voices tab → Download (65 MB) → Install, the same as any other voice. No account, no key, and no internet once it is downloaded
 - The speech runtime downloads, checks and keeps the model itself, in `%USERPROFILE%\.rust-tts-wrapper\phonon`. VoiceGarden holds no file list or download address for it, so a model the runtime adds later appears without an app update
-- **15 more voices need a Hugging Face token** (Phonon 40m: 14 more languages, and a second English one) — Credentials tab → Phonon TTS → token. Without one they are not listed. Their models are gated on Hugging Face and are CC-BY-NC, a licence that does not allow commercial use; each row carries a "Non-commercial" badge and says so. The account must also have accepted each model's terms on its page — a download it has not stops with the runtime's message. The token is kept in this computer's settings and goes to Hugging Face only, to check it and for a download; the speech runtime is handed it for the download alone
-- From the command line, `voicegarden localengines list` shows the models and their install state, and which are gated; `download phonon` takes the voices that need no token and `download phonon <model>` a named one; `promote phonon` installs its voice to SAPI
+- **13 more voices need a Hugging Face token** (Phonon 40m, one per further language) — Credentials tab → Phonon TTS → token. Without one they are not listed. The speech runtime flags them experimental, their models are gated on Hugging Face, and they are CC-BY-NC, a licence that does not allow commercial use: each row carries "Non-commercial" and "Experimental" badges and says so. The account must also have accepted each model's terms on its page — a download it has not stops with the runtime's message. The token is kept in this computer's settings and goes to Hugging Face only, to check it and for a download; the speech runtime is handed it for the download alone. The runtime lists two more of the family, a second English one and Polish, but has not approved their files, so they are not offered
+- From the command line, `voicegarden localengines list` shows the models and their install state, and which are gated; `download phonon` takes the voices that need no token and `download phonon <model>` a named one; `promote phonon` installs the only downloaded voice to SAPI, and asks which one when several are downloaded
 
 ### Voice Engines Tab
 - **An engine counts as local when the speech runtime says it works without internet.** The app used to keep a list of its own, and Phonon was not on it: it would have turned up under Configure Credentials, asking for a "key" that is really a model folder
@@ -26,6 +26,7 @@ Phonon, a small offline voice that runs on the device — English straight away,
 - **Voice names with non-English characters are written correctly** when a voice is installed or removed without administrator permission, for every kind of voice. The file Windows imports was in an encoding that turned them into wrong characters
 
 ### Not in This Release
+- **Downloading one of the 13 gated voices has not been tried from start to finish before this release.** It needs a Hugging Face account that has accepted the model's terms. What was tried: the token is checked with Hugging Face, the voices are listed once it is entered, and without a valid token the download stops with the runtime's own message
 - **Word highlighting does not follow the speech for Phonon voices yet.** The speech runtime reports a Phonon sentence's words only once the whole sentence's audio is made, so an app that highlights each word as it is spoken gets all the word events together at the end. Piper voices are not affected: their words still arrive one at a time. The fix belongs in the speech runtime
 - **Other administrator prompts still time out** — installing a Sherpa-ONNX model or a cloned voice, and registering the adapter, give up after 30 to 60 seconds without an answer
 - **A Phonon checkpoint folder of your own** — the app offers the runtime's catalogue models only; it has no screen for pointing a voice at a folder downloaded by hand
