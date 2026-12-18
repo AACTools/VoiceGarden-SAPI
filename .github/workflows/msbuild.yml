@@ -85,8 +85,10 @@ jobs:
         platform: [x86, x64, ARM64]
     steps:
     - uses: actions/checkout@v4
-      with:
-        submodules: recursive
+      # No submodules: the repository's one submodule, AzureSpeechSDKShim, is no
+      # longer built (see below), and fetching it was all that could fail here.
+      # On the hosted runners that clone hung for five minutes and timed out
+      # twice in one evening, each time costing the run.
 
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@v2
