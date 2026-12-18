@@ -77,7 +77,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
             };
 
             // Load saved credentials (generic + Azure legacy compat)
-            setting.ApiKey = RegistryService.GetString($"{Cap(def.Id)}VoiceKey") ??
+            setting.ApiKey = RegistryService.GetString(RegistryService.VoiceKeyName(def.Id)) ??
                 (def.Id == "azure" ? RegistryService.GetString("AzureVoiceKey") : null) ?? "";
             setting.Region = RegistryService.GetString($"{Cap(def.Id)}VoiceRegion") ??
                 (def.Id == "azure" ? RegistryService.GetString("AzureVoiceRegion") : null) ?? "";
@@ -93,13 +93,15 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 }
                 else if (e.PropertyName == nameof(CloudEngineSetting.ApiKey))
                 {
-                    RegistryService.SetString($"{Cap(eng.Id)}VoiceKey", eng.ApiKey ?? "");
+                    RegistryService.SetString(RegistryService.VoiceKeyName(eng.Id), eng.ApiKey ?? "");
                     if (eng.Id == "azure") RegistryService.SetString("AzureVoiceKey", eng.ApiKey ?? "");
+                    CredentialChanged();
                 }
                 else if (e.PropertyName == nameof(CloudEngineSetting.Region))
                 {
                     RegistryService.SetString($"{Cap(eng.Id)}VoiceRegion", eng.Region ?? "");
                     if (eng.Id == "azure") RegistryService.SetString("AzureVoiceRegion", eng.Region ?? "");
+                    CredentialChanged();
                 }
             };
             setting.PropertyChanged += handler;
@@ -111,8 +113,38 @@ public partial class MainViewModel : ObservableObject, IDisposable
             CloudEngines.Add(setting);
         }
 
+        // Read the local engines once: the catalogued ones come from the
+        // runtime's model catalogue, which this constructor and the Engines
+        // tab both need. What could not be read is text the Engines tab shows.
+        var localCatalog = EngineDefinition.AvailableLocalEngines();
+
+        // Optional credentials of the engines the runtime catalogues itself:
+        // a token that unlocks their gated models. The engine works without
+        // it (Phonon's English model needs none), so it is never "needed" —
+        // only offered. Kept under "<Engine>VoiceKey" like the other keys.
+        foreach (var local in localCatalog.Engines.Where(engine => engine.HasGatedModels))
+        {
+            var engineId = local.EngineId;
+            var setting = new CloudEngineSetting
+            {
+                Id = engineId,
+                DisplayName = local.DisplayName,
+                Enabled = true, // the engine's own selection is kept in DisabledLocalCatalogEngines
+                ApiKey = RegistryService.GetString(RegistryService.VoiceKeyName(engineId)) ?? "",
+            };
+            PropertyChangedEventHandler handler = (s, e) =>
+            {
+                if (e.PropertyName != nameof(CloudEngineSetting.ApiKey)) return;
+                RegistryService.SetString(RegistryService.VoiceKeyName(engineId), ((CloudEngineSetting)s!).ApiKey ?? "");
+                CredentialChanged();
+            };
+            setting.PropertyChanged += handler;
+            _eventSubscriptions.Add(Disposable.Create(() => setting.PropertyChanged -= handler));
+            CloudEngines.Add(setting);
+        }
+
         // Build the tab view models once the engine settings exist
-        Engines = new EnginesViewModel(this);
+        Engines = new EnginesViewModel(this, localCatalog);
         Credentials = new CredentialsViewModel(this);
         Voices = new VoicesViewModel(this);
         OnEngineSelectionChanged();
@@ -128,6 +160,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         // Check adapter installation status
         RefreshInstallStatus();
+    }
+
+    /// <summary>
+    /// A credential was saved or cleared. Other voices may be listable now —
+    /// or not any more: the Voices tab reloads the next time it is opened (a
+    /// tab already loaded would otherwise keep the old list), and the
+    /// Engines tab's "key saved" badge follows.
+    /// </summary>
+    private void CredentialChanged()
+    {
+        Voices?.MarkStale();
+        Engines?.RefreshKeyHints();
     }
 
     // Track event subscriptions for cleanup
@@ -161,6 +205,27 @@ public partial class MainViewModel : ObservableObject, IDisposable
                 OmnivoiceLocalEnabled = value;
                 break;
         }
+    }
+
+    // Wrapper-catalogued local engines (Phonon) are on unless switched off
+    // here — a comma-separated id list, so an engine the wrapper adds later
+    // is selectable without a new setting.
+    private const string DisabledLocalCatalogEngines = "DisabledLocalCatalogEngines";
+
+    private static HashSet<string> DisabledLocalCatalogEngineIds() =>
+        new((RegistryService.GetString(DisabledLocalCatalogEngines) ?? "")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries),
+            StringComparer.OrdinalIgnoreCase);
+
+    internal bool IsLocalCatalogEngineEnabled(string engineId) =>
+        !DisabledLocalCatalogEngineIds().Contains(engineId);
+
+    internal void SetLocalCatalogEngineEnabled(string engineId, bool value)
+    {
+        var disabled = DisabledLocalCatalogEngineIds();
+        var changed = value ? disabled.Remove(engineId) : disabled.Add(engineId);
+        if (changed)
+            RegistryService.SetString(DisabledLocalCatalogEngines, string.Join(",", disabled));
     }
 
     partial void OnEdgeEnabledChanged(bool value)
@@ -201,13 +266,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
     /// <summary>Selected engines that need credentials — enables the Credentials tab.</summary>
     [ObservableProperty] private int selectedCredsEngineCount;
 
-    public bool CredentialsTabEnabled => SelectedCredsEngineCount > 0;
+    /// <summary>Selected engines that offer an optional credential (a token that unlocks more of them).</summary>
+    [ObservableProperty] private int optionalCredsEngineCount;
+
+    public bool CredentialsTabEnabled => SelectedCredsEngineCount > 0 || OptionalCredsEngineCount > 0;
 
     public string CredentialsTabHeader => Loc.GetString("TabCredentials");
 
-    public string CredentialsTabState => CredentialsTabEnabled
+    public string CredentialsTabState => SelectedCredsEngineCount > 0
         ? Loc.GetString("TabCredentialsCount", SelectedCredsEngineCount)
-        : Loc.GetString("TabCredentialsNotNeeded");
+        : OptionalCredsEngineCount > 0
+            ? Loc.GetString("TabCredentialsOptional")
+            : Loc.GetString("TabCredentialsNotNeeded");
 
     public string VoicesTabHeader => Loc.GetString("TabVoices");
 
@@ -221,6 +291,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     internal void OnEngineSelectionChanged()
     {
         SelectedCredsEngineCount = Engines.SelectedCredsEngines().Count;
+        OptionalCredsEngineCount = Engines.SelectedOptionalCredsEngines().Count;
         OnPropertyChanged(nameof(CredentialsTabEnabled));
         OnPropertyChanged(nameof(CredentialsTabState));
         EnginesTabState = Loc.GetString("TabEnginesCount", Engines.SelectedCount);
@@ -244,6 +315,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     partial void OnSelectedCredsEngineCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(CredentialsTabEnabled));
+        OnPropertyChanged(nameof(CredentialsTabState));
+    }
+
+    partial void OnOptionalCredsEngineCountChanged(int value)
     {
         OnPropertyChanged(nameof(CredentialsTabEnabled));
         OnPropertyChanged(nameof(CredentialsTabState));

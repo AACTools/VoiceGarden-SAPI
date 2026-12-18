@@ -20,6 +20,28 @@ static class Program
             bool quiet = HasArg(args, "--silent") || HasArg(args, "/silent") || HasArg(args, "/quiet");
             bool removeAppData = HasArg(args, "--remove-appdata");
 
+            // Administrator, once, and here — before anything else is asked of
+            // the user. The installer this starts and the app it opens
+            // afterwards both inherit it, so neither asks again. setup.exe
+            // used to stay unelevated and elevate only msiexec; the app it
+            // then started unelevated asked for administrator itself at its
+            // launch, which came to two prompts. This copy waits for the
+            // elevated one and returns its exit code, so whatever ran
+            // setup.exe gets the real result.
+            if (!IsElevated())
+            {
+                int handed = HandOverToElevatedCopy(args);
+                if (handed == 1602)
+                {
+                    Notify("Setup was cancelled.", Branding.SetupCaption, quiet, error: false);
+                    return handed;
+                }
+                if (handed >= 0)
+                    return handed;
+                // Neither handed over nor declined (no shell to ask with, say):
+                // go on as we are. msiexec is asked for elevation itself below.
+            }
+
             string baseDir = AppContext.BaseDirectory;
             string msiPath = Path.Combine(baseDir, "VoiceGardenSAPIAdapter.msi");
 
@@ -89,7 +111,7 @@ static class Program
                 }
                 else if (rc == 1602)
                 {
-                    Notify("Installation was cancelled.", Branding.SetupCaption, quiet, error: false);
+                    Notify("Setup was cancelled.", Branding.SetupCaption, quiet, error: false);
                 }
                 else if (rc == 1625)
                 {
@@ -182,6 +204,47 @@ static class Program
         Thread.Sleep(1500);
     }
 
+    static bool IsElevated()
+    {
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        return new System.Security.Principal.WindowsPrincipal(identity)
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    }
+
+    /// <summary>
+    /// Start this program again, elevated, with the same arguments, and wait
+    /// for it. Returns its exit code; 1602 when the prompt is declined; -1
+    /// when it could not be started for any other reason.
+    /// </summary>
+    static int HandOverToElevatedCopy(string[] args)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = Environment.ProcessPath!,
+            UseShellExecute = true,
+            Verb = "runas",
+            WorkingDirectory = AppContext.BaseDirectory,
+        };
+        foreach (string a in args)
+            psi.ArgumentList.Add(a);
+        try
+        {
+            using Process? p = Process.Start(psi);
+            if (p == null)
+                return -1;
+            p.WaitForExit();
+            return p.ExitCode;
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return 1602; // ERROR_INSTALL_USEREXIT: UAC declined
+        }
+        catch
+        {
+            return -1;
+        }
+    }
+
     static int RunMsiexec(string arguments)
     {
         var psi = new ProcessStartInfo
@@ -189,7 +252,10 @@ static class Program
             FileName = "msiexec.exe",
             Arguments = arguments,
             UseShellExecute = true,
-            Verb = "runas", // Always elevate — MSI installs to ProgramFiles
+            // From the elevated copy (see Main) this asks for nothing. Kept
+            // for a copy that could not be handed over, so that msiexec is
+            // still asked: the MSI installs to Program Files.
+            Verb = "runas",
         };
 
         try
@@ -242,6 +308,8 @@ static class Program
     static bool IsProductCode(string value) =>
         Regex.IsMatch(value, @"^\{[0-9A-Fa-f\-]{36}\}$");
 
+    // Starts the installed app with this copy's elevation, so that it does
+    // not ask for administrator at its launch (it does when started without).
     static bool TryLaunchInstalledInstaller()
     {
         var candidates = new[]

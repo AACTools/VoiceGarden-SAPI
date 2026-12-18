@@ -16,12 +16,14 @@ public enum EngineKind
     CloudFree,
     /// <summary>Local GGUF-based offline engine (Qwen3-TTS / OmniVoice).</summary>
     LocalGguf,
+    /// <summary>Offline engine whose models rust-tts-wrapper catalogues and installs itself (Phonon).</summary>
+    LocalCatalog,
 }
 
 /// <summary>
-/// One selectable row in the "Voice Engines" tab. Wraps either a
-/// CloudEngineSetting (credentialed cloud engines) or one of the two
-/// no-credentials engines (SherpaOnnx offline, Edge).
+/// One selectable row in the "Voice Engines" tab: a credentialed cloud
+/// engine, one of the no-credentials engines (SherpaOnnx offline, Edge), or
+/// a local engine the runtime catalogues itself.
 /// </summary>
 public partial class EngineCatalogItem : ObservableObject
 {
@@ -30,15 +32,26 @@ public partial class EngineCatalogItem : ObservableObject
     public string Description { get; init; } = "";
     public EngineKind Kind { get; init; }
 
-    public bool IsOffline => Kind is EngineKind.OfflineModel or EngineKind.LocalGguf;
+    public bool IsOffline => Kind is EngineKind.OfflineModel or EngineKind.LocalGguf or EngineKind.LocalCatalog;
     public bool IsExperimental => Kind == EngineKind.LocalGguf;
     public bool NeedsCredentials => Kind == EngineKind.CloudCreds;
 
-    /// <summary>Underlying persistent setting for credentialed engines; null for Sherpa/Edge.</summary>
+    /// <summary>Underlying persistent setting for credentialed engines; null for the others.</summary>
     public CloudEngineSetting? CloudSetting { get; init; }
 
-    /// <summary>Catalog entry for LocalGguf engines; null otherwise.</summary>
-    public Services.LocalEngineService.LocalEngine? LocalEngine { get; init; }
+    /// <summary>
+    /// A credential the engine works without but that unlocks more of it
+    /// (Phonon's Hugging Face token for its gated models). Null when the
+    /// engine has none.
+    /// </summary>
+    public CloudEngineSetting? OptionalCredential { get; init; }
+
+    /// <summary>
+    /// Catalog entry for local engines — the hand-downloaded GGUF ones and
+    /// those the runtime catalogues; null otherwise. For a catalogued engine
+    /// it is replaced as the Voices tab re-reads the runtime.
+    /// </summary>
+    public Services.LocalEngineService.LocalEngine? LocalEngine { get; set; }
 
     /// <summary>True when an API key is stored for this engine.</summary>
     [ObservableProperty] private bool hasStoredKey;
@@ -78,6 +91,18 @@ public partial class EngineCatalogItem : ObservableObject
         }
     }
 
+    /// <summary>
+    /// What to call a language the speech runtime gives as a code ("en" →
+    /// "English", in the app's language), so it reads like the names the
+    /// other engines bring. A code Windows does not know is shown as it is.
+    /// </summary>
+    public static string LanguageDisplayName(string? code)
+    {
+        if (string.IsNullOrWhiteSpace(code)) return "";
+        try { return System.Globalization.CultureInfo.GetCultureInfo(code.Trim()).DisplayName; }
+        catch (System.Globalization.CultureNotFoundException) { return code.Trim(); }
+    }
+
     private static void TryCulture(HashSet<string> tokens, string name)
     {
         try
@@ -112,6 +137,36 @@ public partial class EngineCatalogItem : ObservableObject
         : Localization.Loc.GetString("BadgeNoCreds");
 
     public bool HasLanguages => Languages.Count > 0;
+
+    /// <summary>
+    /// "No key" is said only while no optional credential is stored. Once
+    /// one is, the row says so — and does not also say no key is needed.
+    /// </summary>
+    public bool ShowsNoCredsBadge => !NeedsCredentials && !HasStoredKey;
+
+    /// <summary>A licence for a tooltip: its name, and what it means where that is short to say ("Licence CC-BY-NC-4.0: not for commercial use").</summary>
+    public static string LicenceText(string license) =>
+        Localization.Loc.GetString(Services.LocalEngineService.IsNonCommercialLicense(license)
+            ? "LicenseNonCommercialTip" : "LicenseTip", license);
+
+    /// <summary>Licences as a list in a sentence, each with what it means where that is short to say ("CC-BY-NC-4.0 (not for commercial use)").</summary>
+    public static string LicenceNames(IReadOnlyList<string> licenses) =>
+        string.Join(", ", licenses.Select(license => Services.LocalEngineService.IsNonCommercialLicense(license)
+            ? Localization.Loc.GetString("LicenseNonCommercialShort", license)
+            : license));
+
+    /// <summary>
+    /// "Licence of those voices: …" — the sentence a note adds when the
+    /// runtime names the licences of the voices the note is about; nothing
+    /// when it does not.
+    /// </summary>
+    public static string LicenceNote(IReadOnlyList<string> licenses) =>
+        licenses.Count == 0 ? "" : " " + Localization.Loc.GetString("GatedVoicesLicence", LicenceNames(licenses));
+
+    partial void OnHasStoredKeyChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowsNoCredsBadge));
+    }
 
     partial void OnIsSelectedChanged(bool value)
     {

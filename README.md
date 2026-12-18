@@ -2,7 +2,7 @@
 
 > Forked from [NaturalVoiceSAPIAdapter](https://github.com/gexgd0419/NaturalVoiceSAPIAdapter). Developed at [AACTools/VoiceGarden-SAPI](https://github.com/AACTools/VoiceGarden-SAPI).
 
-A [SAPI 5 text-to-speech engine][1] that connects **24 TTS engines** to any Windows application that supports SAPI voices — including Grid 3, Mind Express, Balabolka, Clicker, and any software using `System.Speech`.
+A [SAPI 5 text-to-speech engine][1] that connects **26 TTS engines** to any Windows application that supports SAPI voices — including Grid 3, Mind Express, Balabolka, Clicker, and any software using `System.Speech`.
 
 Powered by [rust-tts-wrapper](https://github.com/AACTools/rust-tts-wrapper) for all synthesis, voice listing, and word boundary events.
 
@@ -11,19 +11,20 @@ Powered by [rust-tts-wrapper](https://github.com/AACTools/rust-tts-wrapper) for 
 | Category | Engines | Cloud? |
 |----------|---------|--------|
 | **Offline neural** | SherpaOnnx (Kokoro, Piper, MMS, VITS, Matcha, Kitten) | No — fully local |
+| **Offline on-device** | Phonon (Phonon 31m, English, 65 MB) | No — model downloaded by the speech runtime on demand |
 | **Offline LLM-based** | Qwen3-TTS local (10 languages + zero-shot reference audio), OmniVoice local (600+ languages, voice cloning) | No — GGUF models downloaded on demand* |
 | **Microsoft** | Azure Cognitive Services, Edge browser voices (credential-free) | Yes |
 | **Cloud TTS** | OpenAI, Google Cloud, AWS Polly, ElevenLabs, Cartesia, Deepgram | Yes |
-| **More cloud** | Watson, PlayHT, Wit.ai, Gemini, Hume AI, xAI Grok, Fish Audio, Mistral, Murf, Unreal Speech, Resemble, Uplift AI, Models Lab | Yes |
+| **More cloud** | Watson, PlayHT, Wit.ai, Gemini, Qwen (Alibaba Cloud), Hume AI, xAI Grok, Fish Audio, Mistral, Murf, Unreal Speech, Resemble, Uplift AI, Models Lab | Yes |
 
-All engines support **word boundary events** for word highlighting in AAC software (Azure/Google report real timings, the rest audio-scaled estimates). SSML bookmarks from cloud engines fire as real `SPEI_TTSBOOKMARK` events.
+All engines support **word boundary events** for word highlighting in AAC software (Azure/Google report real timings, the rest audio-scaled estimates), and an event fires as its word is spoken. SSML bookmarks from cloud engines fire as real `SPEI_TTSBOOKMARK` events. One limit: the runtime reports a Phonon sentence's words only once the sentence's audio is complete ([#198](https://github.com/AACTools/rust-tts-wrapper/issues/198)). The adapter keeps each sentence back until it is made, so the events still follow the speech; it learns that of a voice from its first sentence, whose events therefore arrive together at the end.
 
 ## Quick Start
 
 ### Install
 1. Download `setup.exe` from the [Releases][6] section.
-2. Run `setup.exe` — it installs the MSI and **auto-registers** the SAPI adapter.
-3. After installation, **VoiceGarden.UI.exe** launches automatically.
+2. Run `setup.exe` — one administrator prompt, at its start — it installs the MSI and **auto-registers** the SAPI adapter.
+3. After installation, **VoiceGarden.UI.exe** launches automatically, without asking again.
 4. Go to the **SherpaOnnx** tab to download offline models, or the **Engine Config** tab to enter cloud API keys.
 5. Click **Install to SAPI** to promote voices to the Windows registry.
 6. Restart your SAPI application (e.g., Grid 3) — the new voices appear in the voice list.
@@ -41,8 +42,10 @@ cd "$env:ProgramFiles(x86)\VoiceGardenSAPI"
 .\voicegarden models promote-all        # promote all models to SAPI (needs admin)
 .\voicegarden promote --engine google --voice en-US-Wavenet-D --key API_KEY
 .\voicegarden validate --engine azure --voice en-US-JennyNeural --key KEY --region uksouth
-.\voicegarden localengines list                          # GGUF engines + install state
-.\voicegarden localengines download qwen3-local          # download GGUFs from HuggingFace
+.\voicegarden localengines list                          # offline engines + model install state
+.\voicegarden localengines download phonon               # the voices that need no token
+.\voicegarden localengines download phonon phonon-31m-en # one named model
+.\voicegarden localengines promote phonon                # promote its only downloaded voice to SAPI (needs admin; name one if several are downloaded)
 .\voicegarden localengines promote-all                   # promote voices to SAPI (needs admin)
 .\voicegarden clones targets                              # models on this machine that can clone
 .\voicegarden clones create Mum kyutai-en-pocket-tts-int8 mum.wav --install   # clone + install (needs admin)
@@ -55,9 +58,19 @@ it is a windowed program, so PowerShell returns to the prompt straight away and 
 arrives a moment later. Piping it (`.\VoiceGarden.UI.exe status | Out-Host`) makes PowerShell
 wait. In scripts, pipe the output or use `voicegarden`, so the exit code is the command's.
 
+### Phonon (offline)
+
+`localengines` manages the offline engines the speech runtime catalogues itself (rust-tts-wrapper 1.21+):
+- **phonon** — Phonon 31m (English), Apache-2.0, 65 MB. The runtime downloads, verifies and keeps the model in `%USERPROFILE%\.rust-tts-wrapper\phonon`; VoiceGarden lists no files or URLs of its own for it, so a model the runtime adds later appears without an app update
+- **13 more voices (Phonon 40m, one per further language)** are gated on Hugging Face, flagged experimental by the runtime, and are CC-BY-NC 4.0 (non-commercial). They are listed once a Hugging Face token is entered for Phonon on the Credentials tab — an optional credential, the first voice needs none — or `HF_TOKEN` / `HUGGING_FACE_HUB_TOKEN` is set in the environment. The runtime reads the token from the process environment, so VoiceGarden lends it the stored one for the download only. The Hugging Face account must also have accepted each model's terms on its page; if it has not, the download stops with the runtime's message. The runtime lists two more of the family (a second English one, and Polish) but has not approved their files, so they are not offered ([#199](https://github.com/AACTools/rust-tts-wrapper/issues/199)). On the command line a gated model is downloaded only when it is named (`localengines download phonon phonon-40m-de`); `download phonon` alone takes the ones that need no token
+
+Installing a voice writes a `Local-phonon-<model>` SAPI token carrying `EngineType`, `ModelId`, the model's sample rate and — once the model is installed — the voice id. Never a path, never a token. The adapter opens it with the runtime's `tts_create_for_model`, so the runtime resolves the model's files. A token that does carry other credentials (a `Key`, a model path) is opened with those, whatever else it names.
+
+Known limits of Phonon voices: word events follow the speech, except those of the first sentence a voice speaks, which arrive together at the end. The runtime reports a Phonon sentence's words only once its audio is complete ([#198](https://github.com/AACTools/rust-tts-wrapper/issues/198)), so the adapter keeps each sentence back until it is made, and from a voice's second utterance on keeps the first one back as well. That costs no measurable time to the first sound on Phonon 31m: 3.8 s with the first sentence let out early, 3.0 to 4.9 s with it held, on a busy test machine. Rate and pitch are ignored — the engine declares no support for them, so an app's speed slider changes nothing — and the voices get no en-US/Arabic alias tokens. The Voices tab's tooltip says so per voice.
+
 ### Local GGUF engines (Qwen3-TTS, OmniVoice)
 
-`localengines` manages the GGUF-based offline engines (rust-tts-wrapper 1.6.5+, **experimental**: only in builds made with `-p:EnableExperimentalLocalEngines=true`):
+`localengines` also manages the GGUF-based offline engines (rust-tts-wrapper 1.6.5+, **experimental**: only in builds made with `-p:EnableExperimentalLocalEngines=true`):
 - **qwen3-local** — Qwen3-TTS 0.6B (10 languages, default timbre; clones from a reference WAV + transcript). Models from [willwade/qwen3-tts-0.6b-gguf](https://huggingface.co/willwade/qwen3-tts-0.6b-gguf). CPU-heavy; speed varies a lot by machine (q8 is roughly half the weight of f16)
 - **omnivoice-local** — 600+ languages. Models from [Serveurperso/OmniVoice-GGUF](https://huggingface.co/Serveurperso/OmniVoice-GGUF). Cloning is not available through the wrapper's C ABI yet ([rust-tts-wrapper#166](https://github.com/AACTools/rust-tts-wrapper/issues/166))
 
@@ -123,7 +136,8 @@ The transcript can be filled in automatically (Windows speech recognition) and e
 
 | Component | Description |
 |-----------|-------------|
-| `VoiceGardenSAPIAdapter/` | C++ SAPI COM DLL — SSML building, offset mapping, audio streaming. Loads `rust_tts_wrapper.dll` for all synthesis |
+| `VoiceGardenSAPIAdapter/` | C++ SAPI COM DLL - SSML building, offset mapping, audio streaming. Loads `rust_tts_wrapper.dll` for all synthesis |
+| `VoiceGardenSAPIAdapter/SynthesisPipeline.h` | How an utterance is spoken: the text cut into sentences, and each sentence's audio and word events queued in step for SAPI (see below) |
 | `VoiceGardenSAPIAdapter/RustTts/` | C++ wrapper for the Rust DLL (dynamic loading, ABI canary, callback marshalling) |
 | `VoiceGarden.UI/` | Avalonia UI app — configuration, model management, voice preview, analytics |
 | `VoiceGarden.UI/Services/PiperSidecarGenerator.cs` | Generates piper `*.onnx.json` sidecars for sherpa-layout voices (piper config format; dormant-ready for engines that consume them) |
@@ -132,6 +146,17 @@ The transcript can be filled in automatically (Windows speech recognition) and e
 | `assets/` + `scripts/generate-icons.py` | Brand icon source (shared with VoiceGarden-AVSynth) and the script that derives app.ico, logos and the installer icon |
 | `SherpaOnnx/` | Model discovery (voice enumerator scans for installed models) |
 | `Setup/` + `SetupLauncher/` | WiX MSI package + setup.exe bootstrapper |
+
+### How the adapter speaks an utterance
+
+SAPI keeps half a second of audio in front of the speaker, and holds an engine's write until the speaker has caught up. An engine that wrote to SAPI from the thread it synthesises on could never work ahead, so a voice that makes a whole sentence (or a whole cloud response) before any of it exists kept the listener waiting for the entire utterance.
+
+`SynthesisPipeline.h` deals with that. The adapter around it does four things:
+
+- **Speaks a sentence at a time, on a thread of its own.** Plain text is cut at sentence ends, and very short sentences go together. The first sentence goes to SAPI as soon as there is a cushion to play; each later one is kept until it is complete, so that its word events can be placed in step, and is made while the previous one plays, up to 15 seconds ahead of the speaker. Markup (the SSML and Speech Markdown a host sends after the `\uE000\uE001` prefix) goes to the runtime whole. A voice that hands its word events over only once a sentence is complete (Phonon) shows it in its first sentence; from then on the adapter keeps that voice's first sentence back too — one sentence of waiting against word events that follow the speech.
+- **Places each word event against the audio, not against an estimate.** The runtime estimates a word's time at 150 words a minute. The event is placed where the audio had got to when the runtime handed the word over, so a voice that speaks faster or slower than that stays in step. A word whose time the runtime measured (a provider's own timing) goes at that time. Either way, if the text at the reported position is not the reported word, the event is moved onto the word.
+- **Stops when SAPI asks.** When the host purges or skips, the adapter calls the runtime's `stop` and returns. The runtime's local engines check it between chunks and between sentences.
+- **Passes SAPI's volume to the runtime.** Before, the volume set in Windows or in an app had no effect on any VoiceGarden voice.
 
 ## SherpaOnnx Offline Voices
 
@@ -174,6 +199,11 @@ Each cloud engine needs its API key set in the Engine Config tab. Search voices 
 dotnet test VoiceGarden.UI.Tests\VoiceGarden.UI.Tests.csproj   # sidecar generator units
 .\scripts\test-rust-dll-pin.ps1                                 # CI ships the csproj-pinned rust DLL
 .\scripts\test-rust-abi.ps1                                     # export/ABI canary check incl. negative control
+```
+
+### Synthesis pipeline (no engine, no SAPI)
+```powershell
+.\scripts\test-synthesis-pipeline.ps1   # text cut into sentences; audio and word events in order
 ```
 
 ### Boundary crash test (Grid3 pattern)
@@ -225,7 +255,7 @@ python scripts\generate-icons.py     # app.ico, setup.ico, logo PNGs (needs Pill
 
 ### CI
 GitHub Actions workflow at `.github/workflows/msbuild.yml` builds all components on every push:
-- C++ adapter DLL (x64 + x86)
+- C++ adapter DLL (x64 + x86), after the synthesis pipeline tests
 - VoiceGarden.UI (Avalonia app with RustTtsWrapper.Bindings)
 - SherpaOnnxConfig + EngineConfig CLI tools
 - .NET adapter

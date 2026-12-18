@@ -6,6 +6,21 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/**
+ * The catalog schema/semantics version surfaced as `catalogVersion`
+ * in `tts_get_sherpa_models_json` (#132). Bump when the readiness
+ * VOCABULARY changes (a value renamed or introduced) or a release
+ * flips values wholesale — consumers pin switches and tests against
+ * it. History: 1 = pre-wave-3 (through 1.13.x); 2 = wave-3 flips
+ * (1.14.0, 78 models `blocked:bundle-not-validated` →
+ * `needs_bundle`).
+ */
+#define CATALOG_VERSION 2
+
+/**
+ * Opaque engine context returned by [`tts_create`] and consumed by
+ * every other `tts_*` function. Destroy with [`tts_destroy`].
+ */
 typedef struct tts_ctx tts_ctx;
 
 /**
@@ -46,7 +61,8 @@ typedef void (*CAudioCb)(const uint8_t*, uintptr_t, void*);
  * byte length — pair them to slice the text safely. An unlocatable
  * word holds the last known offset (0 if nothing matched) with
  * byte_len -1. `estimated` is 1 when the timings are proportional
- * duration tensor, cloud provider timings). Exceptions: the Windows
+ * estimates (unpatched voice, wpm model), 0 when measured (cloud
+ * provider timings). Exceptions: the Windows
  * SAPI native-boundary path reports UTF-16 code-unit offsets/lengths
  * (the units ISpVoice events provide), and the Azure/Edge WebSocket
  * path passes Azure's own text.Offset/text.Length through unchanged
@@ -62,10 +78,20 @@ typedef void (*CBoundaryCb)(const char*, int32_t, int32_t, float, float, int32_t
  */
 typedef void (*CMarkCb)(const char*, int32_t, float, float, void*);
 
+/**
+ * Viseme callback: cb(viseme_id, audio_offset_sec, userdata).
+ */
 typedef void (*CVisemeCb)(int32_t, float, void*);
 
+/**
+ * Payload-free lifecycle callback (start/end): cb(userdata).
+ */
 typedef void (*CVoidCb)(void*);
 
+/**
+ * Error callback: cb(message_cstr, userdata). The message pointer is
+ * valid only for the duration of the call.
+ */
 typedef void (*CErrorCb)(const char*, void*);
 
 /**
@@ -89,6 +115,25 @@ typedef struct tts_engine_info {
    */
   char *credential_keys_json;
 } tts_engine_info;
+
+/**
+ * Install progress callback: overall fraction 0.0..=1.0, a stage name
+ * (`download`, `verify`, `extract`, `post-install`, `done`), and the
+ * caller's userdata pointer. Fires on the installing thread.
+ *
+ * `stage` is a NUL-terminated UTF-8 C string (`download`, `verify`,
+ * `extract`, `post-install` or `done`) valid only for the duration of
+ * the call — read it with a strlen-based decoder (`strlen`,
+ * `Marshal.PtrToStringUTF8`, `String(cString:)`, ctypes `c_char_p`,
+ * koffi `const char *`); no length is supplied.
+ */
+typedef void (*CInstallProgress)(double, const char*, void*);
+
+/**
+ * Cancellation probe; called between chunks/entries on the
+ * installing thread. True aborts the install.
+ */
+typedef bool (*CInstallCancelled)(void*);
 
 #ifdef __cplusplus
 extern "C" {
@@ -185,6 +230,22 @@ void tts_stop(struct tts_ctx *ctx);
  * `ctx` must be valid. `out_voices` and `out_count` must be non-null.
  */
 int32_t tts_get_voices(struct tts_ctx *ctx, struct tts_voice **out_voices, int32_t *out_count);
+
+/**
+ * The voice catalog as JSON, carrying each voice's FULL language array
+ * (the `tts_voice` struct exposes only the first) and its default locale.
+ *
+ * Shape: an array of objects
+ * `{"id","name","gender","engine","defaultLanguage",
+ *   "languages":[{"bcp47","iso639_3","display"}, ...]}`.
+ * `defaultLanguage` is the voice's primary (first) BCP-47 tag. The
+ * array order and identity match `tts_get_voices` for the same ctx.
+ *
+ * Caller must free the returned string with [`tts_free_string`].
+ * Returns null when `ctx` is null or the engine fails (see
+ * `tts_get_last_error`).
+ */
+char *tts_get_voices_json(struct tts_ctx *ctx);
 
 /**
  * Free a voice array previously returned by [`tts_get_voices`].
@@ -297,6 +358,60 @@ void tts_set_on_end(struct tts_ctx *ctx, CVoidCb cb, void *userdata);
 void tts_set_on_error(struct tts_ctx *ctx, CErrorCb cb, void *userdata);
 
 /**
+ * Point the user pronunciation overrides (#125) at an explicit
+ * file (see `include/tts_wrapper.h`). Empty/NULL resets to the
+ * default resolution. Returns 1 on success.
+ *
+ * # Safety
+ *
+ * `path` must be a valid null-terminated C string when non-null.
+ */
+int32_t tts_set_pronunciations_file(const char *path);
+
+/**
+ * The Sherpa catalog schema/semantics version (#132): bumped when
+ * the readiness vocabulary changes or a release flips values
+ * wholesale. Consumers gate their readiness switches on it; the
+ * models JSON itself keeps its array shape byte-for-byte (embedding
+ * the version there would break every existing decoder — the exact
+ * silent-breakage class #132 files).
+ */
+int32_t tts_get_sherpa_catalog_version(void);
+
+/**
+ * Are user pronunciation overrides (#125) active? 1 when a file
+ * resolved and carries at least one entry, 0 otherwise (no file,
+ * unreadable, or empty). Frontends badge their editor with this —
+ * a bindings pin older than the feature silently ignores the file
+ * (#131).
+ */
+int32_t tts_pronunciations_active(void);
+
+/**
+ * Dry-run the text-form pronunciation overrides (#131): returns the
+ * text after respell substitutions — what a plain-text engine will
+ * speak, for editor previews and frontend self-tests. Phoneme-form
+ * entries are NOT substituted (only a phoneme front-end uses them).
+ * With no active file the input is returned unchanged.
+ *
+ * Caller must free with [`tts_free_string`]. Never returns null on
+ * non-null input.
+ *
+ * # Safety
+ *
+ * `text` must be a valid null-terminated C string.
+ */
+char *tts_apply_pronunciations(const char *text);
+
+/**
+ * Stats for the active pronunciation file (#131): writes the entry
+ * count and the malformed-line count from the last successful load
+ * to `out_entries` / `out_skipped` (either may be null to skip).
+ * Returns 1 when a file is loaded, 0 when none (outputs zeroed).
+ */
+int32_t tts_pronunciations_stats(int32_t *out_entries, int32_t *out_skipped);
+
+/**
  * Return the number of registered engines.
  */
 int32_t tts_get_engine_count(void);
@@ -339,6 +454,223 @@ void tts_free_engines(struct tts_engine_info *engines, int32_t count);
 const char *tts_get_last_error(struct tts_ctx *ctx);
 
 /**
+ * Stable classification of the last error (GH #69).
+ *
+ * Returns the [`TtsErrorCode`] value as a u32 (0 = no error recorded).
+ * Per-context when `ctx` is provided; the global record (create
+ * failures) when null. The mapping is part of the ABI: see
+ * `src/error_codes.rs` and the header docs.
+ *
+ * # Safety
+ *
+ * `ctx` may be null (global error) or a valid context pointer.
+ */
+uint32_t tts_get_last_error_code(struct tts_ctx *ctx);
+
+/**
+ * Full structured error detail as a JSON string (GH #69):
+ *
+ * `{"code":1,"name":"MissingConfiguration","message":"…",`
+ * `"displayMessage":"…","engineId":"azure","fieldKey":"subscriptionKey"}`
+ *
+ * `message` is the engine message with obvious secrets redacted;
+ * `displayMessage` is a safe, display-ready hint (never contains
+ * message content). `engineId`/`fieldKey` are empty strings when not
+ * applicable. Caller must free with [`tts_free_string`]. Returns null
+ * when no error is recorded.
+ *
+ * # Safety
+ *
+ * `ctx` may be null (global error) or a valid context pointer.
+ */
+char *tts_get_last_error_detail_json(struct tts_ctx *ctx);
+
+/**
+ * Free a string returned by [`tts_get_last_error_detail_json`],
+ * [`tts_get_engine_setups_json`], or [`tts_get_sherpa_models_json`].
+ *
+ * # Safety
+ *
+ * `s` must be null or a pointer from those functions, freed once.
+ */
+void tts_free_string(char *s);
+
+/**
+ * The typed engine setup schema for every engine compiled into this
+ * build, as a JSON array (GH #68). See `src/engine_schema.rs` for the
+ * shape: per-engine `fields` (canonical key, label, kind, required,
+ * default, choices) and `capabilities` (rate/pitch/volume/timing/
+ * ssml/streaming/internet/static-catalog + notes).
+ *
+ * Caller must free with [`tts_free_string`]. Never returns null on
+ * success; returns `"[]"` when no engines are compiled in.
+ */
+char *tts_get_engine_setups_json(void);
+
+/**
+ * Return the embedded Sherpa-ONNX model registry as a JSON object keyed by model ID.
+ *
+ * **Deprecated (kept as a compatibility shim):** the engine-agnostic
+ * [`tts_models_json`] serves the same catalogue for every local
+ * engine, with the unified `availability` field subsuming this
+ * surface's `readiness` (the legacy string remains derivable
+ * byte-for-byte: `needs_assets` + `missing: ["vocoder"]` →
+ * `"needs_assets:vocoder"`). Prefer the generic surface in new code;
+ * this one is removed at the next major or when both Dashers
+ * migrate, whichever is first (#102).
+ *
+ * This uses the build's bundled registry snapshot and requires no engine or network
+ * connection. Caller must free the returned string with [`tts_free_string`].
+ * Returns null on failure, including builds without the `sherpaonnx` feature.
+ * Read the global error with [`tts_get_last_error_detail_json`] and a null context.
+ */
+char *tts_get_sherpa_models_json(void);
+
+/**
+ * Provision (fetch when not cached, sha-verify) the VoiceGarden G2P
+ * bundle for a Sherpa-ONNX model's language (#82), so installers can
+ * make a non-English piper voice speak offline on first use. Returns
+ * true when the bundle is present in the cache afterwards.
+ *
+ * Requires the `sherpa-g2p` feature (false with an EngineNotAvailable
+ * detail otherwise) and a model whose language has a validated
+ * allowlist row (false with a ModelNotFound detail otherwise). The
+ * cache honors `VOICEGARDEN_LEXICON_DIR`; a cache miss downloads
+ * 13–19 MB and verifies the manifest sha256.
+ */
+bool tts_provision_sherpa_g2p_bundle(const char *model_id);
+
+/**
+ * The local-model catalogue as a JSON array (entries carry install
+ * state + unified `availability`; `engine_id` null = every compiled-in
+ * local engine). Caller frees with [`tts_free_string`]. An empty
+ * array (no local engines compiled in, or an engine with an empty
+ * catalogue) is SUCCESS, not an error.
+ *
+ * # Safety
+ * `engine_id` must be a valid null-terminated C string, or NULL.
+ */
+char *tts_models_json(const char *engine_id);
+
+/**
+ * One catalogue entry as a JSON object, or NULL (+ error detail) when
+ * the id is unknown to the given engine / any compiled-in engine.
+ *
+ * # Safety
+ * Both pointers must be valid null-terminated C strings (`engine_id`
+ * may be NULL to search every compiled-in engine).
+ */
+char *tts_model_info_json(const char *engine_id, const char *model_id);
+
+/**
+ * Install a model: verify → fetch (resumable `.part`, sha256, magic
+ * bytes, size floor) → extract → engine post-install (e.g. the G2P
+ * bundle) → atomic swap → neutral `.installed` manifest.
+ *
+ * Synchronous on the CALLER'S thread; progress/cancel callbacks fire
+ * on that same thread; ONE install per process (a concurrent call
+ * fails fast). `TTS_MODELS_DIR` relocates the models directory.
+ *
+ * # Safety
+ * All pointers must be valid null-terminated C strings; the callbacks
+ * (optional) must be sound for the duration of the call; `userdata`
+ * is passed through untouched. The progress callback's stage pointer
+ * is a NUL-terminated string valid only for the duration of that
+ * callback invocation.
+ */
+bool tts_model_install(const char *engine_id,
+                       const char *model_id,
+                       CInstallProgress progress,
+                       CInstallCancelled cancelled,
+                       void *userdata);
+
+/**
+ * Adopt an EXISTING model directory at the engine's
+ * `models_dir/<model_id>` as an installed model (#106): the engine
+ * validates the files it needs to load the model and writes the
+ * neutral `.installed` manifest from the registry digest. For apps
+ * migrating their own model layouts (the app moves its verified
+ * files into place first; its own verification markers stay the
+ * app's). Model ids are preserved, so saved voice selections keep
+ * resolving.
+ *
+ * # Safety
+ * Both pointers must be valid null-terminated C strings.
+ */
+bool tts_model_adopt(const char *engine_id, const char *model_id);
+
+/**
+ * Remove an installed model (files + neutral `.installed` manifest).
+ * On Windows a live engine holding the files fails with an `InUse`
+ * detail rather than corrupting anything.
+ *
+ * # Safety
+ * Both pointers must be valid null-terminated C strings.
+ */
+bool tts_model_uninstall(const char *engine_id, const char *model_id);
+
+/**
+ * The engine's models directory as a filesystem path string (UTF-8;
+ * `TTS_MODELS_DIR` override honored). NULL + error detail when the
+ * engine is not compiled in.
+ *
+ * # Safety
+ * `engine_id` must be a valid null-terminated C string.
+ */
+char *tts_models_dir(const char *engine_id);
+
+/**
+ * Case-insensitive substring search over every compiled-in catalogue
+ * (id, name, language codes and names). `limit` <= 0 means 50.
+ *
+ * # Safety
+ * `query` must be a valid null-terminated C string.
+ */
+char *tts_search_models_json(const char *query, int32_t limit);
+
+/**
+ * The ctx-free installed-voice catalogue: every INSTALLED local
+ * model flattened into speakable voices — `engine`, `model`,
+ * `voice`, `name`, `languages`. No credentials in the payload; pair
+ * with [`tts_create_for_model`]. A UI's whole flow: list → pick →
+ * create → set voice → speak.
+ */
+char *tts_installed_voice_catalog_json(void);
+
+/**
+ * Create an engine context for a catalogued model — the credentials
+ * format stays private to the wrapper (#102 F5). The model must be
+ * installed (or the engine's default lookup applies, same as
+ * `tts_create` with `{"modelId": ...}`).
+ *
+ * # Safety
+ * Both pointers must be valid null-terminated C strings.
+ */
+struct tts_ctx *tts_create_for_model(const char *engine_id, const char *model_id);
+
+/**
+ * Verify the context's credentials with an explicit "unverified"
+ * state (GH #69).
+ *
+ * Returns:
+ * - `1` — **Verified**: an authenticated check (or validated local
+ *   setup) succeeded.
+ * - `0` — **Rejected**: the provider refused the credentials.
+ * - `2` — **Unverified**: no authenticated check is possible (static
+ *   voice catalog, zero-credential engine, offline engine).
+ *   Enumerating voices alone never turns this into Verified.
+ * - `-1` — the check itself failed (e.g. required field missing,
+ *   network unreachable); the detail is available from
+ *   [`tts_get_last_error_detail_json`] with a stable code —
+ *   `MissingConfiguration` carries the offending `fieldKey`.
+ *
+ * # Safety
+ *
+ * `ctx` must be a valid pointer from [`tts_create`].
+ */
+int32_t tts_check_credentials(struct tts_ctx *ctx);
+
+/**
  * Pause in-progress speech.
  *
  * # Safety
@@ -369,10 +701,25 @@ int32_t tts_synth_to_bytes(struct tts_ctx *ctx,
                            uintptr_t *out_len);
 
 /**
- * Free a byte buffer returned by [`tts_synth_to_bytes`].
+ * Synthesize text to a playable WAV file without starting playback.
+ * Supported by cloud and Sherpa-ONNX engines. Writes a heap-allocated
+ * buffer to `*out_bytes` and its length to `*out_len`.
+ * Caller must free with [`tts_free_bytes`].
+ * Returns 0 on success, -1 on failure.
  *
  * # Safety
- * `bytes` must be from `tts_synth_to_bytes` with the matching `len`.
+ * `ctx` must be valid. `out_bytes` and `out_len` must be non-null.
+ */
+int32_t tts_synth_to_wav(struct tts_ctx *ctx,
+                         const char *text,
+                         uint8_t **out_bytes,
+                         uintptr_t *out_len);
+
+/**
+ * Free a buffer returned by [`tts_synth_to_bytes`] or [`tts_synth_to_wav`].
+ *
+ * # Safety
+ * `bytes` must be from one of these functions with the matching `len`.
  */
 void tts_free_bytes(uint8_t *bytes, uintptr_t len);
 
@@ -403,6 +750,64 @@ extern int32_t avsynth_get_voice(void *handle,
                                  int32_t name_buf_len,
                                  char *lang_buf,
                                  int32_t lang_buf_len);
+
+/**
+ * Engine ids whose cloners this build compiled in, as a JSON array —
+ * `["qwen","elevenlabs","google","azure"]` plus `"qwen3-local"` when that
+ * feature is on.
+ *
+ * Caller frees with [`crate::tts_free_string`].
+ */
+char *tts_cloning_engines(void);
+
+/**
+ * The consent script a gated engine (Google, Azure) needs recorded before
+ * enrolment can start, as `{"script","locale","metadataKeys"}`, or JSON
+ * `null` when the engine enrolls instantly. Ask this before recording so
+ * the user reads the exact words.
+ *
+ * `credentials_json` is the engine's credentials object (same shape
+ * `tts_create` takes). Caller frees with [`crate::tts_free_string`].
+ */
+char *tts_clone_consent_spec(const char *engine_id, const char *credentials_json);
+
+/**
+ * Enroll a voice with a cloning engine.
+ *
+ * `request_json` (camelCase): `name` (required), `source` (required —
+ * path to an audio file, or an Apple Personal Voice "Recordings" zip),
+ * `language` (BCP-47 hint), `transcript` (exact words of `source`; some
+ * engines require it), `consentFile` + `consentMetadata` (required when
+ * [`tts_clone_consent_spec`] returns a spec).
+ *
+ * Returns `{"handle": {...}}` or `{"jobId": "..."}`; poll the latter with
+ * [`tts_poll_clone`]. The handle's `voice_id` is an ordinary voice string:
+ * pass it to `tts_set_voice` (via the engine's normal credentials) to
+ * speak with the cloned voice.
+ *
+ * Caller frees with [`crate::tts_free_string`].
+ */
+char *tts_clone_voice(const char *engine_id,
+                      const char *credentials_json,
+                      const char *request_json);
+
+/**
+ * Poll an asynchronous enrolment (Azure Personal Voice) started by
+ * [`tts_clone_voice`] until it yields a handle or a terminal error.
+ *
+ * Caller frees with [`crate::tts_free_string`].
+ */
+char *tts_poll_clone(const char *engine_id, const char *credentials_json, const char *job_id);
+
+/**
+ * Delete an enrolled voice at the provider (quota hygiene). `handle_json`
+ * is the `{"engine","voice_id","model"}` object a ready outcome returned.
+ *
+ * Caller frees with [`crate::tts_free_string`].
+ */
+char *tts_delete_clone(const char *engine_id,
+                       const char *credentials_json,
+                       const char *handle_json);
 
 #ifdef __cplusplus
 }  // extern "C"

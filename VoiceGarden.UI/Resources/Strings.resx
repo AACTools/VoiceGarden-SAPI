@@ -140,6 +140,30 @@
   <data name="InstallCancelled" xml:space="preserve">
     <value>Install cancelled (admin permission denied)</value>
   </data>
+  <data name="RemoveCancelled" xml:space="preserve">
+    <value>Removal cancelled (admin permission denied) - the voice is still installed</value>
+  </data>
+  <data name="VerifyCredentialsOf" xml:space="preserve">
+    <value>Verify {0} credentials</value>
+  </data>
+  <data name="VerifyHuggingFaceTokenOf" xml:space="preserve">
+    <value>Verify the {0} Hugging Face token</value>
+  </data>
+  <data name="CredentialsIntroOptional" xml:space="preserve">
+    <value>No selected engine needs a key. The token below is optional: it unlocks more voices of its engine. Values are saved on this computer only.</value>
+  </data>
+  <data name="RateNotAdjustable" xml:space="preserve">
+    <value>Speed cannot be changed</value>
+  </data>
+  <data name="PitchNotAdjustable" xml:space="preserve">
+    <value>Pitch cannot be changed</value>
+  </data>
+  <data name="EngineSetupsUnavailable" xml:space="preserve">
+    <value>The speech runtime could not say which engines work without internet, so its offline engines are not listed - {0}</value>
+  </data>
+  <data name="EngineListUnavailable" xml:space="preserve">
+    <value>The speech runtime's engine list could not be read, so its offline engines are not listed and its cloud engines come from a built-in list - {0}</value>
+  </data>
   <data name="Installed" xml:space="preserve">
     <value>Installed</value>
   </data>
@@ -441,6 +465,60 @@
   </data>
   <data name="OmniVoiceLocalEngineDesc" xml:space="preserve">
     <value>Offline speech in 600+ languages with voice cloning from a reference clip. GGUF models (~1.3 GB) are downloaded when you install a voice.</value>
+  </data>
+  <data name="LocalCatalogEngineDesc" xml:space="preserve">
+    <value>Offline speech that runs on this device. Models are downloaded and managed by the speech engine when you install a voice.</value>
+  </data>
+  <data name="LocalCatalogEngineDescGated" xml:space="preserve">
+    <value>Offline speech that runs on this device. Models are downloaded and managed by the speech engine when you install a voice; some of its voices need a Hugging Face token (Credentials tab).</value>
+  </data>
+  <data name="FieldHuggingFaceToken" xml:space="preserve">
+    <value>Hugging Face token</value>
+  </data>
+  <data name="BadgeOptionalCreds" xml:space="preserve">
+    <value>Optional</value>
+  </data>
+  <data name="OptionalTokenNote" xml:space="preserve">
+    <value>Optional: it unlocks {1} more voices of {0}. Their models are gated on Hugging Face: accept each model's terms on its page there, then enter a token.</value>
+  </data>
+  <data name="GatedVoicesLicence" xml:space="preserve">
+    <value>Licence of those voices: {0}.</value>
+  </data>
+  <data name="LicenseNonCommercialShort" xml:space="preserve">
+    <value>{0} (not for commercial use)</value>
+  </data>
+  <data name="EnterHuggingFaceToken" xml:space="preserve">
+    <value>Enter a Hugging Face token</value>
+  </data>
+  <data name="ValidHfToken" xml:space="preserve">
+    <value>Hugging Face user {0}. Each model's access is checked when it is downloaded.</value>
+  </data>
+  <data name="RejectedHfToken" xml:space="preserve">
+    <value>Hugging Face did not accept this token</value>
+  </data>
+  <data name="HuggingFaceNotReachable" xml:space="preserve">
+    <value>Hugging Face did not answer</value>
+  </data>
+  <data name="TabCredentialsOptional" xml:space="preserve">
+    <value>optional</value>
+  </data>
+  <data name="VoicesGatedModelsNote" xml:space="preserve">
+    <value>{1} more {0} voices need a Hugging Face token (Credentials tab).</value>
+  </data>
+  <data name="LicenseNonCommercial" xml:space="preserve">
+    <value>Non-commercial</value>
+  </data>
+  <data name="LicenseNonCommercialTip" xml:space="preserve">
+    <value>Licence {0}: not for commercial use</value>
+  </data>
+  <data name="LicenseTip" xml:space="preserve">
+    <value>Licence: {0}</value>
+  </data>
+  <data name="LocalEngineCatalogueFailed" xml:space="preserve">
+    <value>{0}: its voices could not be read from the speech runtime - {1}</value>
+  </data>
+  <data name="LocalEngineNoModels" xml:space="preserve">
+    <value>{0}: the speech runtime lists no downloadable model for it</value>
   </data>
   <data name="SherpaOnnxEngineDesc" xml:space="preserve">
     <value>Offline neural voices in many languages. Best for reliability and privacy — works without an account or internet once downloaded.</value>

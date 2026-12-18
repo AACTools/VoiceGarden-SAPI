@@ -2,6 +2,14 @@
 
 **VoiceGarden-SAPI** is an open-source, non-profit project.
 
+## Hugging Face (optional)
+
+Some offline voice models — Phonon's further languages — are "gated": Hugging Face lets them be downloaded only by an account that has accepted the model's terms.
+
+- **No token leaves this computer until one is entered** for that engine on the Credentials tab. (The models themselves are downloaded from `huggingface.co` like any other model download — the English Phonon model needs no token.)
+- **What is sent:** the token, and only the token — to `huggingface.co` when Verify is pressed (it asks whose token it is), and, through the speech runtime, when a gated model is downloaded. For that download the app puts the token in its own process environment, which is where the runtime reads it from; it takes it out again when the download ends. The app puts it nowhere else itself — though, as with any environment variable, a process it starts during that download would inherit it.
+- **What is stored:** the token, in this computer's settings (`HKCU\SOFTWARE\VoiceGardenSAPIAdapter\Enumerator`, under `<Engine>VoiceKey`), in plain text like the cloud engines' API keys. It is never written into a SAPI voice, a log, or analytics.
+
 ## Analytics
 
 VoiceGarden.UI can send anonymous usage analytics to help us understand which TTS engines and features are used. This is **opt-in** — disabled by default.

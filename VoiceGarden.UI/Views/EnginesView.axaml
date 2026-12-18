@@ -12,6 +12,10 @@
         <StackPanel Grid.Row="0" Margin="0,0,0,12" Spacing="4">
             <TextBlock Text="{lang:Localize TabEnginesTitle}" Classes="PageTitle"/>
             <TextBlock Text="{lang:Localize TabEnginesIntro}" Classes="Hint"/>
+            <!-- Why an engine is missing, when the runtime could not describe it -->
+            <TextBlock Text="{Binding CatalogueProblems}" Classes="Hint" TextWrapping="Wrap"
+                       IsVisible="{Binding !!CatalogueProblems.Length}"
+                       AutomationProperties.LiveSetting="Polite"/>
         </StackPanel>
 
         <!-- Filters — wraps, never clips -->
@@ -82,7 +86,7 @@
                                                 ToolTip.Tip="{lang:Localize BadgeCredsNeeded}">
                                             <TextBlock Text="{lang:Localize BadgeCredsNeeded}"/>
                                         </Border>
-                                        <Border Classes="Badge" Background="#64748B" IsVisible="{Binding !NeedsCredentials}"
+                                        <Border Classes="Badge" Background="#64748B" IsVisible="{Binding ShowsNoCredsBadge}"
                                                 ToolTip.Tip="{lang:Localize BadgeNoCreds}">
                                             <TextBlock Text="{lang:Localize BadgeNoCreds}"/>
                                         </Border>

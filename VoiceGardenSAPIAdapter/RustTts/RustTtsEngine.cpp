@@ -31,6 +31,26 @@ bool Engine::Create(const std::string& engineId, const std::string& credentialsJ
     return true;
 }
 
+bool Engine::CreateForModel(const std::string& engineId, const std::string& modelId) {
+    auto& loader = Loader::Instance();
+    if (!loader.IsLoaded() || !loader.createForModel) {
+        spdlog::warn("RustTts::Engine::CreateForModel: tts_create_for_model not available (needs rust-tts-wrapper 1.21+)");
+        return false;
+    }
+
+    m_ctx = loader.createForModel(engineId.c_str(), modelId.c_str());
+    if (!m_ctx) {
+        const char* err = loader.getLastError(nullptr);
+        spdlog::warn("RustTts::Engine::CreateForModel failed for '{}/{}': {}",
+                     engineId, modelId, err ? err : "(unknown)");
+        return false;
+    }
+
+    RegisterCallbacks();
+    spdlog::info("RustTts::Engine::CreateForModel: engine '{}' model '{}' created", engineId, modelId);
+    return true;
+}
+
 void Engine::Destroy() {
     if (m_ctx) {
         auto& loader = Loader::Instance();

@@ -112,12 +112,22 @@
                                                     ToolTip.Tip="{lang:Localize Gender}">
                                                 <TextBlock Text="{Binding GenderLabel}"/>
                                             </Border>
+                                            <!-- A licence that forbids commercial use is shown, not only tooled -->
+                                            <Border Classes="Badge" Background="#D97706" IsVisible="{Binding !!LicenseBadge.Length}"
+                                                    ToolTip.Tip="{Binding LicenseToolTip}">
+                                                <TextBlock Text="{Binding LicenseBadge}"/>
+                                            </Border>
+                                            <!-- The runtime flags this model as one it does not stand behind -->
+                                            <Border Classes="Badge" Background="#64748B" IsVisible="{Binding !!ExperimentalBadge.Length}"
+                                                    ToolTip.Tip="{Binding ExperimentalBadge}">
+                                                <TextBlock Text="{Binding ExperimentalBadge}"/>
+                                            </Border>
                                         </StackPanel>
                                         <StackPanel Orientation="Horizontal" Spacing="12">
                                             <TextBlock Text="{Binding EngineName}" Classes="Hint"/>
                                             <TextBlock Text="{Binding Language}" Classes="Hint"/>
-                                            <!-- Internal ID only when the display name is duplicated -->
-                                            <TextBlock Text="{Binding Id}" Classes="Hint" Opacity="0.55" TextTrimming="CharacterEllipsis"
+                                            <!-- Internal ID only when the display name is duplicated (a catalogue voice's model id before its own is known) -->
+                                            <TextBlock Text="{Binding IdOrModel}" Classes="Hint" Opacity="0.55" TextTrimming="CharacterEllipsis"
                                                        IsVisible="{Binding ShowId}"/>
                                             <TextBlock Text="{Binding SizeText}" Classes="Hint"
                                                        IsVisible="{Binding !!SizeText.Length}"/>

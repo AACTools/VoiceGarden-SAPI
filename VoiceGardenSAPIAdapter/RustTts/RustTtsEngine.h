@@ -41,6 +41,8 @@ public:
     // engineId: "openai", "google", "elevenlabs", "azure", "edge", "cartesia", etc.
     // credentialsJson: JSON string with API keys, or empty for credential-free engines.
     bool Create(const std::string& engineId, const std::string& credentialsJson);
+    /// v1.21+: create from an installed/catalogued local model (phonon, pocket, omnivoice-local, qwen3-local)
+    bool CreateForModel(const std::string& engineId, const std::string& modelId);
 
     // True if the engine context is valid.
     bool IsValid() const { return m_ctx != nullptr; }

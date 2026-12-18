@@ -10,6 +10,7 @@
 #include "SapiException.h"
 
 #include "RustTts/RustTtsEngine.h"
+#include "SynthesisPipeline.h"
 #include "VoiceGardenSAPIAdapter_i.h"
 
 
@@ -64,8 +65,8 @@ END_COM_MAP()
 
 	void FinalRelease()
 	{
-		if (m_lastCancellingFuture.valid())
-			m_lastCancellingFuture.wait();
+		// Every Speak() joins its worker thread before it returns, so nothing
+		// is running by the time the engine is released.
 	}
 
 public: // Interface implementation
@@ -121,7 +122,27 @@ private: // Member variables
 	bool m_rustTtsUseSsml = false;
 	// rust-tts-wrapper engine id in use ("sherpaonnx", "azure", ...).
 	std::string m_rustTtsEngineId;
-	std::future<void> m_lastCancellingFuture;
+
+	// ---- Synthesis pipeline (SynthesisPipeline.h) ----
+	// The utterance is synthesised on a worker thread, a sentence at a time,
+	// and what it produces is queued for SAPI's thread to write.
+	SynthesisPipeline::Queue m_queue;             // between the worker and SAPI's thread
+	SynthesisPipeline::PieceAssembler m_piece;    // what the sentence in hand has produced
+	std::thread m_worker;
+	std::atomic_bool m_stopRequested{ false };
+
+	// Worker-thread state.
+	size_t m_pieceStart = 0;                      // where the piece in hand begins in the plain text
+	size_t m_flushAtBytes = 0;                    // audio of a piece held before it goes to the queue
+	ULONGLONG m_utteranceAudioBytes = 0;          // audio the utterance has queued
+	// This voice hands its estimated word events over only after a sentence's
+	// audio is complete (so the first sentence is kept until it is complete
+	// too, as later ones always are). Learned from the first sentence that
+	// showed it; voices that hand events over in step keep their quick start.
+	bool m_holdFromStart = false;
+
+	// Of the audio SAPI asked the engine to render (the format passed to Speak).
+	double m_bytesPerSecond = 24000.0 * 2;
 
 	// Boundary events queued during synthesis, delivered via SAPI AddEvents
 	struct PendingBoundary {
@@ -149,7 +170,6 @@ private: // Member variables
 	bool m_isEdgeVoice = false;
 	bool m_onlineDelayOptimization = false;
 	bool m_compensatedSilenceWritten = false;
-	std::atomic_bool m_sherpaAbortRequested = false;
 	ULONG m_lastSilentBytes = 0;
 	ULONG m_compensatedSilentBytes = 0;
 	DWORD m_lastSpeakCompletedTicks = 0;
@@ -173,15 +193,22 @@ private: // Member variables
 
 private:
 	int OnAudioData(uint8_t* data, uint32_t len);
-	void OnBookmark(uint64_t offsetTicks, const std::wstring& bookmark);
-	void OnBoundary(uint64_t audioOffsetTicks, uint32_t textOffset, uint32_t textLength, SPEVENTENUM boundaryType);
-	void OnViseme(uint64_t offsetTicks, uint32_t visemeId);
 
 private: // Private methods
 
 	void InitPhoneConverter();
 	void InitVoice();
 	bool InitRustTtsVoice(ISpDataKey* pConfigKey);
+
+	// The worker thread: synthesises the utterance a sentence at a time.
+	// Catches whatever the synthesis throws, and always tells the queue it
+	// has finished.
+	void SynthesizeOnWorker(std::wstring text, bool useSsml, float volume);
+	void SynthesizeOnWorkerImpl(const std::wstring& text, bool useSsml, float volume);
+	// Hands what the piece in hand has produced to the queue.
+	void EmitPiece(bool complete);
+	// Whether SAPI has asked for the utterance to be dropped.
+	bool SiteAborted() const noexcept;
 
 	void FinishSimulatingBookmarkEvents(ULONGLONG streamOffset);
 
@@ -208,12 +235,9 @@ private: // Private methods
 
 private: // Static members
 
-	// 24kHz 16Bit mono
+	// 24kHz 16Bit mono. Of the silence held back for online voices in
+	// OnAudioData, which no voice enables today.
 	static constexpr DWORD nWaveBytesPerMSec = 24000 * 16 / 8 / 1000;
-	ULONGLONG WaveTicksToBytes(uint64_t ticks)
-	{
-		return ticks * nWaveBytesPerMSec / 10000 + m_compensatedSilentBytes;
-	}
 };
 
 OBJECT_ENTRY_AUTO(__uuidof(TTSEngine), CTTSEngine)

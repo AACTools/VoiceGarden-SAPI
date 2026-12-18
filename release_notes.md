@@ -1,5 +1,82 @@
 # Release Notes
 
+## What's New in v0.9.0
+
+Long text is spoken a sentence at a time, so it starts sooner, can be stopped at once and no longer cuts off; word events are placed where the words are spoken; and the volume setting works. No change to the speech runtime (rust-tts-wrapper 1.21.4). It contains everything in v0.8.0 as well, so Phonon is in it.
+
+### Long Text, a Sentence at a Time
+- **The adapter now makes a sentence at a time, on a thread of its own**, and hands each one to SAPI while it makes the next. Before, it made the whole utterance before SAPI heard any of it. SAPI keeps half a second of audio in front of the speaker, so an engine that wrote to SAPI as it went could never work ahead
+- **Speech starts after one sentence, however long the text.** An engine that makes a whole sentence, or a whole cloud response, before any of it exists used to keep the listener waiting for everything
+- **Kokoro no longer stutters on long text.** A 2,500 character utterance played for 141.5 s of speech spread over 215.7 s, with 48 gaps that came to 70 s of silence. It now takes 145.0 s with no gap. (Measured into a stream that takes audio at the pace of a speaker.)
+- **Edge voices no longer stop after a minute of a long utterance.** The speech runtime allows a WebSocket synthesis 60 seconds, and the engine used to be held to the speaker's pace: a 2,500 character utterance, 155 s of speech, came out as 74.5 s and then stopped with `Azure WebSocket synthesis timed out after 60 seconds`. A sentence a request leaves no request near the limit; the same utterance now comes out whole
+- Very short sentences go together ("Yes. No. Maybe." is one piece) and a sentence longer than 400 characters is cut after a word. SSML and Speech Markdown sent after the `\uE000\uE001` prefix go to the runtime whole, as before
+
+### Stopping
+- **Stop and Skip now take effect at once.** A 2,500 character utterance purged 8 seconds in, then a short sentence: before, the new sentence could start 105 s later on Piper, 200 s on Kokoro, 136 s on Kyutai Pocket-TTS and 55 s on Edge, because the adapter was held until the whole utterance was made. Now 0.1 s, 2.3 s, 1.2 s and 0.1 s
+- The adapter now calls the runtime's `stop` when SAPI asks for an utterance to be dropped. The runtime's local engines check it between chunks and between sentences; a cloud request already sent runs to its end
+
+### Word Events Where the Words Are
+- **A word's event is placed where the audio had got to when the runtime handed the word over**, not at the time the runtime had estimated for it. The runtime estimates at 150 words a minute, and a voice that speaks faster ran past the end of its own audio. On Piper amy-low (about 250 words a minute) the last third of a long sentence's words all arrived at the end and the rest were up to seconds late; a 22.05 kHz voice was a further 8.8% out, because a fixed 24 kHz was assumed. Now each sentence's first word fires as its speech begins (0 to 0.14 s before it, the model's own leading silence), and every word lands within 0.4 s of its place on the speaker
+- **Every word event carries its word.** The text at the event's position, for its length, is the word, on Piper, Kokoro, Kyutai Pocket-TTS and Edge. Before, Edge's were a character or more to the left after the first comma, and further off the longer the utterance; an event whose text does not match is now moved onto its word
+- **Phonon voices' word events follow the speech too.** The speech runtime reports a Phonon sentence's words only once the sentence's audio is complete (AACTools/rust-tts-wrapper#198), so every sentence's events used to come together at its end. A sentence is now kept until it is made, which places its events across its own audio: on Phonon 31m the 24 words of a first sentence spread over 0 to 6.95 s and were heard at 24 distinct moments, in each of eight utterances. The adapter cannot know this of a voice until the voice has shown it, so the first sentence a voice speaks still goes out early and its events come at the end; every sentence after that is in step. For such a voice the first sound waits for a whole first sentence, which on Phonon 31m costs nothing measurable: 3.8 s with the first sentence let out early, 3.0 to 4.9 s with it held, on a busy test machine
+- As before, voices without timings of their own give positions within a sentence that are estimates, spread over the sentence's real length
+
+### Volume
+- **The volume set in Windows or in an app now applies to VoiceGarden voices.** Before, it was read only on a path no voice uses. Checked through SAPI: at volume 0 a VoiceGarden voice produced full-volume audio; it now produces silence (Edge leaves a rounding residue 60 dB below full scale)
+- The speed and pitch settings are still not passed on to offline voices
+
+### Installer
+- **setup.exe asks for administrator once.** It asked twice: once for Windows Installer, and again at the end for the configuration app. setup.exe ran unelevated and elevated only the installer; it then started the app unelevated, and the app asks for administrator at its launch. setup.exe now asks once, at its start, and the installer and the app both inherit it. Declining is reported as before, and the prompt now names setup.exe
+
+### Not in This Release
+- **Inline SSML sent after the `\uE000\uE001` prefix is read out in part by offline voices.** For a model with no SSML support of its own, the speech runtime passes the markup's attributes to it as text, so a Piper voice says "version one point zero, xmlns…" before the sentence (several seconds; 13 to 28 s on Kyutai Pocket-TTS over four runs). This is so on v0.7.1 too. It belongs in the runtime (AACTools/rust-tts-wrapper#201)
+- **A voice slower than real time still pauses between sentences.** On the test machine Kokoro makes about a second of speech in a second, and only just keeps up
+- **If the screen is locked while a voice is speaking, that sentence stops and SAPI never reports it as finished.** Windows closes SAPI's audio output when the session locks. The adapter lets go at once — nothing is left running in it, and the next utterance an app asks for plays — but SAPI goes on waiting for audio that cannot finish, so an app that waits for the sentence to end, or queues the next one behind it, waits until it stops or replaces the utterance itself; and that next utterance plays without its word highlighting. Seen on an Insider build (26300), with an audible and a silent voice; not tried on a release build
+- Up to 15 seconds of a voice's audio is kept ready for the speaker, so up to that much of its work is thrown away when speech is stopped
+
+---
+
+## What's New in v0.8.0
+
+Phonon, a small offline voice that runs on the device — English straight away, and 13 more voices with a Hugging Face token — and rust-tts-wrapper 1.21.4.
+
+### Phonon Offline Voice
+- **Phonon 31m (English) is a new offline voice** — Voices tab → Download (65 MB) → Install, the same as any other voice. No account, no key, and no internet once it is downloaded
+- The speech runtime downloads, checks and keeps the model itself, in `%USERPROFILE%\.rust-tts-wrapper\phonon`. VoiceGarden holds no file list or download address for it, so a model the runtime adds later appears without an app update
+- **13 more voices need a Hugging Face token** (Phonon 40m, one per further language) — Credentials tab → Phonon TTS → token. Without one they are not listed. The speech runtime flags them experimental, their models are gated on Hugging Face, and they are CC-BY-NC, a licence that does not allow commercial use: each row carries "Non-commercial" and "Experimental" badges and says so. The account must also have accepted each model's terms on its page — a download it has not stops with the runtime's message. The token is kept in this computer's settings and goes to Hugging Face only, to check it and for a download; the speech runtime is handed it for the download alone. The runtime lists two more of the family, a second English one and Polish, but has not approved their files, so they are not offered
+- From the command line, `voicegarden localengines list` shows the models and their install state, and which are gated; `download phonon` takes the voices that need no token and `download phonon <model>` a named one; `promote phonon` installs the only downloaded voice to SAPI, and asks which one when several are downloaded
+
+### Voice Engines Tab
+- **An engine counts as local when the speech runtime says it works without internet.** The app used to keep a list of its own, and Phonon was not on it: it would have turned up under Configure Credentials, asking for a "key" that is really a model folder
+- **Phonon TTS offers an optional credential on the Credentials tab.** It is marked Optional, not Key needed: the English voice works without it. Verify checks the token with Hugging Face and says whose it is; whether each model's terms were accepted is checked when that model is downloaded
+- A Phonon voice is shown under its language's name and is filed under that language in Windows
+- **When a voice cannot be read from the speech runtime, the Engines and Voices tabs say so.** They used to leave it out without a word
+
+### Speech Runtime
+- **rust-tts-wrapper 1.18.2 → 1.21.4** — adds the Phonon engine; 1.21.4 also puts it in the 32-bit runtime. Its Windows engine binaries are portable since 1.21.1 (no `-march=native`), and its UpliftAI voice list is refreshed
+- The adapter opens a Phonon voice by model name and lets the runtime find its files, so an installed voice records no paths. A token that carries other credentials is opened with those, whatever else it names
+
+### Fixes
+- **Uninstall removes the voice when the app runs without administrator permission** — started with `--no-elevate`. It reported "Removed" without removing anything, and the voice stayed in every SAPI app. From the command line, `voicegarden unpromote` now says it needs an administrator prompt instead of reporting a removal that did not happen
+- **The administrator prompt for installing a cloud or Phonon voice, or removing any voice, can take as long as you need.** Installing gave up after 15 seconds without an answer. Declining the prompt to remove a voice is now reported as cancelled, not as a failure
+- **Voice names with non-English characters are written correctly** when a voice is installed or removed without administrator permission, for every kind of voice. The file Windows imports was in an encoding that turned them into wrong characters
+
+### Not in This Release
+- **Speed and pitch set in a SAPI app do not change a Phonon voice.** The speech runtime does not support them for this engine, and nothing in between makes up for it. Measured on the same sentence: 4.40 s at 0.6×, at 1× and at 1.8× (a Piper voice: 6.63 s, 4.38 s, 2.79 s). The voice's tooltip in the Voices tab says so
+- **The volume set in Windows or in an app does not change any VoiceGarden voice.** The adapter reads SAPI's volume only on a path it never takes, so a Phonon voice speaks at full volume whatever the setting. Checked through SAPI: at volume 0 the Windows voices hand over silence and a VoiceGarden voice hands over full-volume audio. This is so on v0.7.1 for every voice and is not new in this release. It is fixed in v0.9.0, above
+- **A gated voice has been downloaded from start to finish once, and has not been heard through SAPI.** With a token whose account Hugging Face had accepted for the model, the German voice (Phonon 40m, 75 MB) downloaded through the app's Download button and verified. Installing it into SAPI needs an administrator's approval, which was not given during that check, so a gated voice has not yet been heard through the adapter; the English voice that needs no token has. Without a valid token the download stops with the runtime's own message
+- **Word highlighting does not follow the speech for Phonon voices yet.** The speech runtime reports a Phonon sentence's words only once the whole sentence's audio is made, so an app that highlights each word as it is spoken gets all the word events together at the end. Piper voices are not affected: their words still arrive one at a time. The fix belongs in the speech runtime (AACTools/rust-tts-wrapper#198). v0.9.0, above, keeps a sentence back until it is made, which meets this from a voice's second utterance on
+- **Phonon voices get no alias voices.** Sherpa and cloud voices can be given an extra English (US) or Arabic alias from the Advanced settings, so apps set to those languages can find them. Phonon voices cannot yet, and the Arabic Phonon voice is the case that setting exists for
+- **Two of the gated Phonon models are not offered.** The runtime lists a second English one and Polish, but has not approved their files, so they cannot be downloaded even with a token (AACTools/rust-tts-wrapper#199)
+- **Other administrator prompts still time out** — installing a Sherpa-ONNX model or a cloned voice, and registering the adapter, give up after 30 to 60 seconds without an answer
+- **A Phonon checkpoint folder of your own** — the app offers the runtime's catalogue models only; it has no screen for pointing a voice at a folder downloaded by hand
+- Qwen3-TTS local and OmniVoice local stay off in this installer, as in v0.7.0
+- floravox is not supported
+- The new text for Phonon is English-only in this release, on the Engines, Credentials and Voices tabs; it falls back to English in other languages
+
+---
+---
+
 ## What's New in v0.7.1
 
 Three fixes: offline voices play at their right speed, word events arrive word by word, and the command line shows its output. rust-tts-wrapper 1.18.2.

@@ -299,15 +299,44 @@ public static partial class CliDispatcher
         };
     }
 
+    /// <summary>
+    /// The local engines this command line works with, read once per
+    /// command: the wrapper-catalogued ones (Phonon) always, the
+    /// hand-downloaded GGUF engines only in experimental builds (the adapter
+    /// of a standard build rejects their tokens). Gated models are listed,
+    /// and so downloadable, when a token is at hand: the one entered in the
+    /// app, or HF_TOKEN in this process's environment. Whatever could not be
+    /// read comes back as text — the commands print it and fail, rather than
+    /// list an engine that quietly went missing.
+    /// </summary>
+    private static (IReadOnlyList<Services.LocalEngineService.LocalEngine> engines, IReadOnlyList<string> problems) ReadLocalEngines()
+    {
+        var catalog = Models.EngineDefinition.AvailableLocalEngines();
+        var engines = new List<Services.LocalEngineService.LocalEngine>();
+        foreach (var engine in catalog.Engines)
+        {
+#if !VOICEGARDEN_EXPERIMENTAL_LOCAL_ENGINES
+            if (!engine.IsWrapperManaged) continue;
+#endif
+            if (!engine.IsWrapperManaged || Services.LocalEngineService.GatedModelsToken(engine.EngineId) is not { Length: > 0 })
+            {
+                engines.Add(engine);
+                continue;
+            }
+            // A token is at hand: read the engine again, gated models included.
+            var withGated = Services.LocalEngineService.FromWrapper(engine.EngineId, includeGated: true);
+            if (withGated == null)
+                Console.Error.WriteLine($"Warning: {engine.DisplayName} could not be read a second time, for its gated models; listing it without them.");
+            engines.Add(withGated ?? engine);
+        }
+        return (engines, catalog.Problems);
+    }
+
     private static int RunLocalEngines(string[] args)
     {
-#if !VOICEGARDEN_EXPERIMENTAL_LOCAL_ENGINES
-        Console.Error.WriteLine("Experimental local engines are disabled in this build.");
-        return 1;
-#else
         if (args.Length < 2)
         {
-            Console.WriteLine("Usage: localengines <list|download|promote-all|promote <engine> [voice]>");
+            Console.WriteLine("Usage: localengines <list|download <engine> [model-id]|promote-all|promote <engine> [model-id|voice-id]>");
             return 1;
         }
 
@@ -320,13 +349,33 @@ public static partial class CliDispatcher
             "promote" => RunLocalEnginesPromote(args),
             _ => UnknownCommand($"localengines {sub}")
         };
-#endif
     }
 
     private static int RunLocalEnginesList()
     {
-        foreach (var engine in Models.EngineDefinition.AvailableLocalEngines())
+        var (engines, problems) = ReadLocalEngines();
+        foreach (var problem in problems) Console.Error.WriteLine($"Error: {problem}");
+
+        foreach (var engine in engines)
         {
+            if (engine.IsWrapperManaged)
+            {
+                // The wrapper owns the files: report its catalogue, not ours.
+                var anyInstalled = Services.LocalEngineService.IsInstalled(engine);
+                Console.WriteLine($"{engine.EngineId,-16} {engine.DisplayName}: {(anyInstalled ? "INSTALLED" : "not installed")} ({engine.Models.Count(m => m.Installed)}/{engine.Models.Count} models)");
+                if (!string.IsNullOrEmpty(engine.ModelsDir)) Console.WriteLine($"    models in: {engine.ModelsDir}");
+                foreach (var m in engine.Models)
+                {
+                    var size = m.FileSizeMb > 0 ? $"{m.FileSizeMb:F0} MB" : "size ?";
+                    Console.WriteLine($"    {(m.Installed ? "[ok] " : "[  ] ")}{m.Id,-20} {size,8}  {m.License,-14} {(m.Gated ? "gated" : ""),-5} {m.Name}");
+                }
+                var heldBack = Services.LocalEngineService.GatedModelsMissingToken(engine);
+                if (heldBack > 0)
+                    Console.WriteLine($"    {heldBack} gated model(s) not listed: they need a Hugging Face token (Credentials tab in the app, or HF_TOKEN)");
+                Console.WriteLine($"    voices: {string.Join(", ", engine.Voices.Select(v => string.IsNullOrEmpty(v.Id) ? $"{v.ModelId} (not installed)" : $"{v.ModelId}:{v.Id}"))}");
+                continue;
+            }
+
             var installed = Services.LocalEngineService.IsInstalled(engine);
             Console.WriteLine($"{engine.EngineId,-16} {(installed ? "INSTALLED" : (engine.Downloadable ? "not installed" : "no download source"))}");
             foreach (var f in engine.FileNames)
@@ -336,64 +385,160 @@ public static partial class CliDispatcher
             }
             Console.WriteLine($"    voices: {string.Join(", ", engine.Voices.Select(v => v.Id))}");
         }
-        return 0;
+        if (engines.Count == 0)
+        {
+            Console.Error.WriteLine(problems.Count > 0
+                ? "No local engine could be listed."
+                : "This speech runtime has no local engine this build offers.");
+            return 1;
+        }
+        // The list is shown, but an engine that could not be read is a failure.
+        return problems.Count > 0 ? 1 : 0;
     }
 
     private static int RunLocalEnginesDownload(string[] args)
     {
         if (args.Length < 3)
         {
-            Console.Error.WriteLine("Error: engine ID required. Usage: localengines download <qwen3-local|omnivoice-local>");
+            Console.Error.WriteLine("Error: engine ID required. Usage: localengines download <engine-id> [model-id]  (see: localengines list)");
             return 1;
         }
-        var engine = Models.EngineDefinition.AvailableLocalEngines().FirstOrDefault(engine => engine.EngineId.Equals(args[2], StringComparison.OrdinalIgnoreCase));
+        var (engines, problems) = ReadLocalEngines();
+        foreach (var problem in problems) Console.Error.WriteLine($"Error: {problem}");
+        var engine = engines.FirstOrDefault(engine => engine.EngineId.Equals(args[2], StringComparison.OrdinalIgnoreCase));
         if (engine == null)
         {
-            Console.Error.WriteLine($"Unknown local engine '{args[2]}'. Available: {string.Join(", ", Models.EngineDefinition.AvailableLocalEngines().Select(e => e.EngineId))}");
+            Console.Error.WriteLine($"Unknown local engine '{args[2]}'. Available: {string.Join(", ", engines.Select(e => e.EngineId))}");
             return 1;
         }
-        Console.WriteLine($"Downloading {engine.EngineId} ({engine.FileNames.Length} GGUFs)...");
         var progress = new Progress<(int percent, string status)>(p => Console.WriteLine($"  {p.percent,3}%  {p.status}"));
-        Services.LocalEngineService.DownloadAsync(engine, progress).GetAwaiter().GetResult();
+
+        if (!engine.IsWrapperManaged)
+        {
+            Console.WriteLine($"Downloading {engine.EngineId} ({engine.FileNames.Length} GGUFs)...");
+            Services.LocalEngineService.DownloadAsync(engine, progress).GetAwaiter().GetResult();
+            Console.WriteLine("Done");
+            return problems.Count > 0 ? 1 : 0;
+        }
+
+        // Catalogued models: the one named, or every model that needs no
+        // token. The gated ones — each a model the Hugging Face account must
+        // be approved for, under a licence that forbids commercial use — are
+        // downloaded only when they are named.
+        List<Services.LocalEngineService.LocalModel> wanted;
+        if (args.Length >= 4)
+        {
+            var named = engine.Models.FirstOrDefault(m => m.Id.Equals(args[3], StringComparison.OrdinalIgnoreCase));
+            if (named == null)
+            {
+                Console.Error.WriteLine("Error: " + UnknownModelMessage(engine, args[3], "Unknown model"));
+                return 1;
+            }
+            wanted = new List<Services.LocalEngineService.LocalModel> { named };
+        }
+        else
+        {
+            wanted = engine.Models.Where(m => !m.Gated).ToList();
+            var gated = engine.Models.Where(m => m.Gated && !m.Installed).ToList();
+            if (gated.Count > 0)
+                Console.Error.WriteLine($"{gated.Count} gated model(s) not downloaded — name one to download it: {string.Join(", ", gated.Select(m => m.Id))}. Each needs a Hugging Face token and is not for commercial use.");
+        }
+        foreach (var model in wanted)
+        {
+            if (model.Installed)
+            {
+                Console.WriteLine($"Already installed: {model.Id}");
+                continue;
+            }
+            Console.WriteLine($"Downloading {model.Id} ({model.Name}, {model.License}) through the speech engine's catalogue...");
+            Services.LocalEngineService.DownloadModelAsync(engine, model, progress,
+                gatedToken: Services.LocalEngineService.GatedModelsToken(engine.EngineId)).GetAwaiter().GetResult();
+        }
         Console.WriteLine("Done");
-        return 0;
+        return problems.Count > 0 ? 1 : 0;
+    }
+
+    /// <summary>
+    /// Why a model id is not known — and, when the engine has gated models
+    /// that are not listed, that a missing token is the likely reason.
+    /// </summary>
+    private static string UnknownModelMessage(Services.LocalEngineService.LocalEngine engine, string id, string what)
+    {
+        var available = string.Join(", ", engine.Models.Select(m => m.Id));
+        var message = $"{what} '{id}' for {engine.DisplayName}. Available: {(available.Length > 0 ? available : "(none listed)")}";
+        var heldBack = Services.LocalEngineService.GatedModelsMissingToken(engine);
+        return heldBack > 0
+            ? $"{message}. Its {heldBack} gated model(s) are not listed: they need a Hugging Face token (the Credentials tab in the app, or HF_TOKEN)."
+            : message;
     }
 
     private static int RunLocalEnginesPromoteAll()
     {
-        var (promoted, failed) = Services.LocalEngineService.PromoteAll(Models.EngineDefinition.AvailableLocalEngines());
+        var (engines, problems) = ReadLocalEngines();
+        foreach (var problem in problems) Console.Error.WriteLine($"Error: {problem}");
+        var (promoted, failed) = Services.LocalEngineService.PromoteAll(engines);
         Console.WriteLine($"Promoted {promoted} local-engine voice(s), failed {failed}");
-        return failed > 0 ? 1 : 0;
+        return failed > 0 || problems.Count > 0 ? 1 : 0;
     }
 
     private static int RunLocalEnginesPromote(string[] args)
     {
         if (args.Length < 3)
         {
-            Console.Error.WriteLine("Usage: localengines promote <engine> [voice-id]");
+            Console.Error.WriteLine("Usage: localengines promote <engine> [model-id|voice-id]");
             return 1;
         }
-        var engine = Models.EngineDefinition.AvailableLocalEngines().FirstOrDefault(engine => engine.EngineId.Equals(args[2], StringComparison.OrdinalIgnoreCase));
+        var (engines, problems) = ReadLocalEngines();
+        foreach (var problem in problems) Console.Error.WriteLine($"Error: {problem}");
+        var engine = engines.FirstOrDefault(engine => engine.EngineId.Equals(args[2], StringComparison.OrdinalIgnoreCase));
         if (engine == null)
         {
-            Console.Error.WriteLine($"Unknown local engine '{args[2]}'");
+            Console.Error.WriteLine($"Unknown local engine '{args[2]}'. Available: {string.Join(", ", engines.Select(e => e.EngineId))}");
             return 1;
         }
+        // A catalogued engine lists a voice per model, including models not
+        // downloaded yet. Without a name, the one to promote is the engine's
+        // only downloaded voice; with several downloaded, it is named.
         var voice = args.Length >= 4
-            ? engine.Voices.FirstOrDefault(v => v.Id.Equals(args[3], StringComparison.OrdinalIgnoreCase))
-            : engine.Voices.FirstOrDefault();
+            ? engine.Voices.FirstOrDefault(v => v.Id.Equals(args[3], StringComparison.OrdinalIgnoreCase)
+                                          || string.Equals(v.ModelId, args[3], StringComparison.OrdinalIgnoreCase))
+            : PickDownloaded(engine);
         if (voice == null)
         {
-            Console.Error.WriteLine($"Voice '{args[3]}' not found. Available: {string.Join(", ", engine.Voices.Select(v => v.Id))}");
+            var available = string.Join(", ", engine.Voices.Select(v => string.IsNullOrEmpty(v.Id) ? $"{v.ModelId} (model id)" : v.Id));
+            Console.Error.WriteLine(args.Length >= 4
+                ? UnknownModelMessage(engine, args[3], "Unknown voice or model")
+                : $"{engine.DisplayName} has {engine.Voices.Count(v => Services.LocalEngineService.IsInstalled(engine, v))} voice(s) downloaded; name the one to promote. Available: {available}");
+            return 1;
+        }
+        if (!Services.LocalEngineService.IsInstalled(engine, voice))
+        {
+            // A gated model is downloaded only when it is named.
+            var model = engine.Models.FirstOrDefault(m => m.Id.Equals(voice.ModelId, StringComparison.OrdinalIgnoreCase));
+            Console.Error.WriteLine(model?.Gated == true
+                ? $"'{voice.ModelId ?? voice.Id}' is not downloaded. Run: localengines download {engine.EngineId} {voice.ModelId}"
+                : $"'{voice.ModelId ?? voice.Id}' is not downloaded. Run: localengines download {engine.EngineId}");
             return 1;
         }
         if (!Services.LocalEngineService.Promote(engine, voice))
         {
-            Console.Error.WriteLine("Promotion failed (engine installed? admin rights?)");
+            Console.Error.WriteLine("Promotion failed (admin rights are needed to write HKLM)");
             return 1;
         }
-        Console.WriteLine($"Promoted Local-{engine.EngineId}-{voice.Id}");
-        return 0;
+        Console.WriteLine($"Promoted {Services.LocalEngineService.TokenName(engine, voice)}");
+        return problems.Count > 0 ? 1 : 0;
+    }
+
+    /// <summary>
+    /// The voice to promote when none is named: the engine's only downloaded
+    /// voice. (The hand-downloaded engines share one download, so any voice
+    /// of them will do, as before.)
+    /// </summary>
+    private static Services.LocalEngineService.EngineVoice? PickDownloaded(Services.LocalEngineService.LocalEngine engine)
+    {
+        if (!engine.IsWrapperManaged) return engine.Voices.FirstOrDefault();
+        var downloaded = engine.Voices.Where(v => Services.LocalEngineService.IsInstalled(engine, v)).ToList();
+        return downloaded.Count == 1 ? downloaded[0] : null;
     }
 
     private static int RunModelsList()

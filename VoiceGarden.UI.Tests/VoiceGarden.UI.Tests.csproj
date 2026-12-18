@@ -14,7 +14,7 @@
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
-    <PackageReference Include="RustTtsWrapper.Bindings" Version="1.18.2" />
+    <PackageReference Include="RustTtsWrapper.Bindings" Version="1.21.4" />
   </ItemGroup>
 
   <!--
@@ -26,6 +26,16 @@
     <Compile Include="..\VoiceGarden.UI\Services\PiperSidecarGenerator.cs" Link="Services\PiperSidecarGenerator.cs" />
     <Compile Include="..\VoiceGarden.UI\Services\SapiLanguage.cs" Link="Services\SapiLanguage.cs" />
     <Compile Include="..\VoiceGarden.UI\Services\LocalEngineService.cs" Link="Services\LocalEngineService.cs" />
+    <!-- Wrapper-catalogued local engines (Phonon); its pure half is tested, the native calls are never reached. -->
+    <Compile Include="..\VoiceGarden.UI\Services\LocalEngineService.Wrapper.cs" Link="Services\LocalEngineService.Wrapper.cs" />
+    <!-- Install / Uninstall of promoted voices (Unpromote's elevation detection is tested). -->
+    <Compile Include="..\VoiceGarden.UI\Services\VoicePromotionService.cs" Link="Services\VoicePromotionService.cs" />
+    <Compile Include="..\VoiceGarden.UI\Services\SapiAliasSettings.cs" Link="Services\SapiAliasSettings.cs" />
+    <Compile Include="..\VoiceGarden.UI\Services\RegistryService.cs" Link="Services\RegistryService.cs" />
+    <!-- The Hugging Face token loaned to the runtime for gated models. -->
+    <Compile Include="..\VoiceGarden.UI\Services\HuggingFaceToken.cs" Link="Services\HuggingFaceToken.cs" />
+    <!-- What the Voices tab says after loading (information vs. problems). -->
+    <Compile Include="..\VoiceGarden.UI\Models\LoadNotes.cs" Link="Models\LoadNotes.cs" />
     <!-- Cloning core only (store/validate/token/WAV); the catalog-bound half
          drags in the sherpa catalog + promotion services. -->
     <Compile Include="..\VoiceGarden.UI\Services\VoiceCloneService.cs" Link="Services\VoiceCloneService.cs" />

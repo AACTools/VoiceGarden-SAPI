@@ -25,6 +25,14 @@ public class EngineDefinition
     public string[] CredentialKeys { get; set; } = Array.Empty<string>();
 
     private static List<EngineDefinition>? _cachedEngines;
+
+    /// <summary>
+    /// Why the speech runtime's engine list could not be read, when it could
+    /// not. The app shows it (see <see cref="AvailableLocalEngines"/>) rather
+    /// than leave every runtime engine silently missing.
+    /// </summary>
+    public static string EngineDiscoveryProblem { get; private set; } = "";
+
     private static readonly Lazy<IReadOnlyList<RustTtsWrapper.TtsEngineInfo>> RuntimeEngines = new(() =>
     {
         try
@@ -33,15 +41,67 @@ public class EngineDefinition
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Engine discovery failed: {ex.Message}");
+            EngineDiscoveryProblem = ex.Message;
             return Array.Empty<RustTtsWrapper.TtsEngineInfo>();
         }
     });
 
-    public static IEnumerable<Services.LocalEngineService.LocalEngine> AvailableLocalEngines()
+    /// <summary>The local engines a runtime has, and what could not be read to find them.</summary>
+    public sealed record LocalEngineCatalog(
+        IReadOnlyList<Services.LocalEngineService.LocalEngine> Engines,
+        IReadOnlyList<string> Problems);
+
+    /// <summary>
+    /// Every local engine this runtime can use: the hand-maintained GGUF
+    /// catalog where the wrapper has the engine compiled in, plus the engines
+    /// the wrapper catalogues itself — read from its model catalogue, so a
+    /// new one needs no change here. (Their gated models are listed by the
+    /// Voices tab once a token is at hand; this is the tab-wide reading.)
+    /// Whatever could not be read comes back as text for the app to show,
+    /// not as an engine that quietly went missing.
+    /// </summary>
+    public static LocalEngineCatalog AvailableLocalEngines()
     {
-        var ids = RuntimeEngines.Value.Select(engine => engine.Id ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return Services.LocalEngineService.Catalog.Where(engine => ids.Contains(engine.EngineId));
+        // Read first: it is what sets EngineDiscoveryProblem when it fails.
+        var runtimeEngines = RuntimeEngines.Value;
+
+        var problems = new List<string>();
+        if (EngineDiscoveryProblem.Length > 0)
+            problems.Add(Localization.Loc.GetString("EngineListUnavailable", EngineDiscoveryProblem));
+
+        var ids = runtimeEngines.Select(engine => engine.Id ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var engines = Services.LocalEngineService.Catalog
+            .Where(engine => ids.Contains(engine.EngineId))
+            .ToList();
+
+        if (!Services.LocalEngineService.HasWrapperSetups)
+        {
+            // Without its engine setups the runtime cannot say which engines
+            // it catalogues.
+            problems.Add(Localization.Loc.GetString("EngineSetupsUnavailable", Services.LocalEngineService.WrapperSetupProblem));
+        }
+        else
+        {
+            foreach (var id in ids.OrderBy(id => id, StringComparer.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    if (Services.LocalEngineService.FromWrapper(id) is { } wrapperEngine)
+                        engines.Add(wrapperEngine);
+                }
+                catch (Exception ex)
+                {
+                    problems.Add(Localization.Loc.GetString("LocalEngineCatalogueFailed", id, ex.Message));
+                }
+            }
+        }
+
+        return new LocalEngineCatalog(
+            engines
+                .OrderBy(engine => engine.IsWrapperManaged ? 1 : 0) // the hand-maintained ones first, as before
+                .ThenBy(engine => engine.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .ToList(),
+            problems);
     }
 
     /// <summary>
@@ -56,13 +116,14 @@ public class EngineDefinition
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var engine in RuntimeEngines.Value)
         {
+            var keys = ParseCredentialKeys(engine.CredentialKeysJson);
             if (!engine.NeedsCredentials || string.IsNullOrEmpty(engine.Id)
                 || !seen.Add(engine.Id)
-                || NonCloudEngineIds.Contains(engine.Id)
-                || Services.LocalEngineService.Find(engine.Id) != null)
+                || Services.LocalEngineService.IsUnsupported(engine.Id) // never offered
+                || Services.LocalEngineService.Find(engine.Id) != null   // hand-maintained here
+                || IsLocalEngine(engine.Id, keys))
                 continue;
 
-            var keys = ParseCredentialKeys(engine.CredentialKeysJson);
             result.Add(new EngineDefinition
             {
                 Id = engine.Id,
@@ -85,11 +146,22 @@ public class EngineDefinition
         return result;
     }
 
-    // The wrapper also marks local model setup parameters as credentials.
-    private static readonly HashSet<string> NonCloudEngineIds = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "edge", "sapi", "sherpaonnx", "floravox", "pocket",
-    };
+    // The runtime also lists a local engine's setup among its "credentials",
+    // so "needs credentials" does not mean "cloud engine". An offline model
+    // engine's setup names the model's folders; that is what tells one apart.
+    private static readonly string[] ModelFolderCredentials = { "modelPath", "modelsDir", "bundleDir", "codecPath" };
+
+    /// <summary>
+    /// Not a cloud engine. Normally the runtime's own answer (engine setup
+    /// capabilities.requiresInternet — covers every offline engine,
+    /// including ones this code has never heard of). Without that answer,
+    /// <paramref name="credentialKeys"/> do: an engine whose credentials are
+    /// a model's folders is not a cloud engine.
+    /// </summary>
+    private static bool IsLocalEngine(string engineId, string[] credentialKeys) =>
+        Services.LocalEngineService.HasWrapperSetups
+            ? Services.LocalEngineService.IsOfflineEngine(engineId)
+            : credentialKeys.Any(key => ModelFolderCredentials.Contains(key, StringComparer.OrdinalIgnoreCase));
 
     private static List<EngineDefinition> FallbackEngines() => new()
     {

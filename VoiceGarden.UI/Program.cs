@@ -38,10 +38,12 @@ internal partial class Program
         }
 
         // GUI mode self-elevates: voice promotion/removal writes HKLM, and a
-        // non-elevated instance (Start Menu shortcut launches asInvoker — only
-        // the installer-spawned copy runs elevated) otherwise hits a UAC
-        // round-trip per action, which silently failed removals when the
-        // prompt was missed. One prompt at launch instead.
+        // non-elevated instance (the Start Menu shortcut launches asInvoker)
+        // otherwise hits a UAC round-trip per action, which silently failed
+        // removals when the prompt was missed. One prompt at launch instead.
+        // The copy setup.exe starts after installing arrives already
+        // elevated — setup.exe asks once, at its own start — and this asks
+        // nothing for it.
         if (!skipElevation && !IsElevated())
         {
             try

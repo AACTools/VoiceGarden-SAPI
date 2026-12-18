@@ -220,7 +220,7 @@ public static class VoicePromotionService
         var regDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "VoiceGardenSAPIAdapter");
         Directory.CreateDirectory(regDir);
         var regPath = Path.Combine(regDir, "promote_voice.reg");
-        File.WriteAllLines(regPath, lines);
+        File.WriteAllLines(regPath, lines, System.Text.Encoding.Unicode); // regedit's own encoding: reg.exe reads BOM-less UTF-8 as ANSI
 
         try
         {
@@ -232,7 +232,10 @@ public static class VoicePromotionService
                 CreateNoWindow = true,
             };
             var p = Process.Start(psi);
-            p?.WaitForExit(15000);
+            // No time limit: the user answers the UAC prompt in their own time,
+            // and the .reg file must still exist when reg.exe reads it. A
+            // timed-out wait threw from ExitCode under the open prompt.
+            p?.WaitForExit();
             var rc = p?.ExitCode ?? -1;
             TryDelete(regPath);
             return rc;
@@ -304,16 +307,50 @@ public static class VoicePromotionService
     /// </summary>
     public static bool Unpromote(string tokenName)
     {
+        // DeleteSubKeyTree(.., throwOnMissingSubKey: false) also returns
+        // silently when the key cannot be opened for writing — i.e. when the
+        // process is not elevated. That read as success, so the caller
+        // announced a removal that never happened and skipped the elevated
+        // import. Say so instead: ask before, and look afterwards.
+        if (!CanWriteTokenRoots()) return false;
         try
         {
             foreach (var name in TokenNameFamily(tokenName))
             {
                 Registry.LocalMachine.DeleteSubKeyTree($@"{SapiTokensRoot}\{name}", throwOnMissingSubKey: false);
                 Registry.LocalMachine.DeleteSubKeyTree($@"{OneCoreTokensRoot}\{name}", throwOnMissingSubKey: false);
+                if (TokenExists(name)) return false;
             }
             return true;
         }
         catch
+        {
+            return false;
+        }
+    }
+
+    private static bool TokenExists(string name) =>
+        Registry.LocalMachine.OpenSubKey($@"{SapiTokensRoot}\{name}") != null
+        || Registry.LocalMachine.OpenSubKey($@"{OneCoreTokensRoot}\{name}") != null;
+
+    /// <summary>
+    /// Whether this process can delete from the token roots. A root that
+    /// does not exist holds nothing to delete; one that cannot be opened for
+    /// writing means the process is not elevated.
+    /// </summary>
+    private static bool CanWriteTokenRoots()
+    {
+        try
+        {
+            using var sapi = Registry.LocalMachine.OpenSubKey(SapiTokensRoot, writable: true);
+            using var oneCore = Registry.LocalMachine.OpenSubKey(OneCoreTokensRoot, writable: true);
+            return true;
+        }
+        catch (System.Security.SecurityException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
         {
             return false;
         }
@@ -345,7 +382,7 @@ public static class VoicePromotionService
             var regDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "VoiceGardenSAPIAdapter");
             Directory.CreateDirectory(regDir);
             var regPath = Path.Combine(regDir, "unpromote_voice.reg");
-            File.WriteAllLines(regPath, lines);
+            File.WriteAllLines(regPath, lines, System.Text.Encoding.Unicode); // regedit's own encoding: reg.exe reads BOM-less UTF-8 as ANSI
 
             try
             {
@@ -357,15 +394,18 @@ public static class VoicePromotionService
                     CreateNoWindow = true,
                 };
                 var p = Process.Start(psi);
-                p?.WaitForExit(15000);
+                p?.WaitForExit(); // as above: no time limit on the UAC prompt
                 var rc = p?.ExitCode ?? -1;
-                TryDelete(regPath);
                 return rc == 0 ? 0 : -1;
             }
             finally
             {
                 TryDelete(regPath);
             }
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            return -2; // UAC cancelled — the voice is still installed, by the user's choice
         }
         catch
         {
