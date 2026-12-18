@@ -7,7 +7,7 @@
     Mirrors .github/workflows/msbuild.yml locally:
     - Sherpa deps
     - SherpaOnnxConfig publish
-    - Utilities (AzureSpeechSDKShim, TtsApplication, Arm64XForwarder, Installer)
+    - Utilities (TtsApplication, Arm64XForwarder, Installer)
     - Main adapter per platform
     - DLL trimming and ucrtbase copy
     - Payload composition
@@ -188,11 +188,17 @@ if ($nugetExe) {
     Write-Host "NuGet.exe not found; using MSBuild restore fallback." -ForegroundColor Yellow
 }
 
-# Step 1: Initialize submodules
+# Step 1: Initialize submodules. There are none since AzureSpeechSDKShim was
+# taken out; the step stays for the day there are again, and so that the
+# step numbering and -SkipSubmodules mean what they did.
 if (!$SkipSubmodules) {
     Write-Host "[Step 1/8] Initializing submodules..." -ForegroundColor Cyan
-    git submodule update --init --recursive
-    Write-Host "  Submodules initialized" -ForegroundColor Green
+    if (Test-Path (Join-Path $PSScriptRoot '..\.gitmodules')) {
+        git submodule update --init --recursive
+        Write-Host "  Submodules initialized" -ForegroundColor Green
+    } else {
+        Write-Host "  No submodules" -ForegroundColor DarkGray
+    }
 } else {
     Write-Host "[Step 1/8] Skipping submodules (SkipSubmodules specified)" -ForegroundColor DarkGray
 }
@@ -285,10 +291,10 @@ foreach ($Platform in $Platforms) {
     # closing quote escapes it and breaks argument parsing on paths with spaces.
     $utilOutArg = ($utilOut.Replace('\', '/')) + '/'
 
-    # AzureSpeechSDKShim/Patcher are no longer built or shipped: the local
-    # Narrator voice feature they supported was dropped (TOS concerns) and
-    # EnumLocalVoices has no callers, so the Azure Speech SDK runtime chain
-    # is never loaded.
+    # AzureSpeechSDKShim/Patcher are gone from the repository (they were built
+    # and shipped no longer): the local Narrator voice feature they supported
+    # was dropped (TOS concerns) and EnumLocalVoices has no callers, so the
+    # Azure Speech SDK runtime chain is never loaded.
 
     $ttsAppDir = Join-Path $RepoRoot "TtsApplication"
     if (Test-Path $ttsAppDir) {
