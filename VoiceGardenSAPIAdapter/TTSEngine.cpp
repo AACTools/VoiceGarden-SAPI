@@ -173,7 +173,7 @@ STDMETHODIMP CTTSEngine::SetObjectToken(ISpObjectToken* pToken) noexcept
 
 STDMETHODIMP CTTSEngine::Speak(DWORD /*dwSpeakFlags*/,
     REFGUID /*rguidFormatId*/,
-    const WAVEFORMATEX* /*pWaveFormatEx*/,
+    const WAVEFORMATEX* pWaveFormatEx,
     const SPVTEXTFRAG* pTextFragList,
     ISpTTSEngineSite* pOutputSite) noexcept
 {
@@ -198,23 +198,6 @@ STDMETHODIMP CTTSEngine::Speak(DWORD /*dwSpeakFlags*/,
             if (logger.should_log(spdlog::level::err))
                 LogErr("Speak: no RustTts engine initialized");
             return SPERR_UNINITIALIZED;
-        }
-
-        if (m_lastCancellingFuture.valid())
-        {
-            // The previous cancellation is still in progress. Wait for it.
-            while (m_lastCancellingFuture.wait_for(std::chrono::milliseconds(0)) == std::future_status::timeout)
-            {
-                if (pOutputSite->GetActions() & SPVES_ABORT)
-                {
-                    // The current speech is cancelled.
-                    // We can return immediately, since nothing has been done yet.
-                    return S_OK;
-                }
-                Sleep(1);  // Use Sleep(1) instead of Sleep(0) to avoid CPU spinning
-            }
-            // Cancellation completed. Clear the future.
-            m_lastCancellingFuture = {};
         }
 
         // Clear m_pOutputSite automatically when Speak is completed
@@ -242,7 +225,6 @@ STDMETHODIMP CTTSEngine::Speak(DWORD /*dwSpeakFlags*/,
         m_compensatedSilentBytes = 0;
         m_lastSilentBytes = 0;
         m_thisSpeakStartedTicks = _GetTickCount();
-        m_sherpaAbortRequested.store(false, std::memory_order_relaxed);
 
         // Clear boundary queue for this utterance
         m_pendingBoundaries.clear();
@@ -253,7 +235,9 @@ STDMETHODIMP CTTSEngine::Speak(DWORD /*dwSpeakFlags*/,
         // Word-position recovery cursor (see the boundary callback)
         m_boundarySearchPos = 0;
 
-        std::string speakText;
+        // What there is to say. Plain text is cut into pieces; markup goes to
+        // the runtime whole, since a cut could fall inside a tag.
+        std::wstring wideText;
         bool useSsml = m_rustTtsUseSsml;
 
         // Check for PUA sentinel: \uE000\uE001 + format selector
@@ -319,14 +303,14 @@ STDMETHODIMP CTTSEngine::Speak(DWORD /*dwSpeakFlags*/,
                         }
                     }
 
-                    speakText = WStringToUTF8(payload);
+                    wideText = std::move(payload);
                 useSsml = true; // Both SSML and SpeechMarkdown go through tts_speak_ssml
                 sentinelDetected = true;
 
                     // Offset map: payload position i → source position i + 3 (sentinel length)
                     m_plainToSapiMap.clear();
-                    m_plainToSapiMap.reserve(payload.size());
-                    for (size_t i = 0; i < payload.size(); i++)
+                    m_plainToSapiMap.reserve(wideText.size());
+                    for (size_t i = 0; i < wideText.size(); i++)
                         m_plainToSapiMap.push_back(static_cast<ULONG>(i + 3));
 
                     if (logger.should_log(spdlog::level::info))
@@ -347,7 +331,7 @@ STDMETHODIMP CTTSEngine::Speak(DWORD /*dwSpeakFlags*/,
                     FinishSimulatingBookmarkEvents(m_compensatedSilentBytes);
                     return S_OK;
                 }
-                speakText = WStringToUTF8(m_ssml);
+                wideText = m_ssml;
             }
             else
             {
@@ -357,8 +341,8 @@ STDMETHODIMP CTTSEngine::Speak(DWORD /*dwSpeakFlags*/,
                     FinishSimulatingBookmarkEvents(m_compensatedSilentBytes);
                     return S_OK;
                 }
-                speakText = WStringToUTF8(plainTextW);
                 m_plainSpeakText = std::move(plainTextW);
+                wideText = m_plainSpeakText;
             }
         }
         else
@@ -368,18 +352,104 @@ STDMETHODIMP CTTSEngine::Speak(DWORD /*dwSpeakFlags*/,
             m_plainSpeakText.clear();
         }
 
-        // Synchronous synthesis — prevents race condition where boundary events
-        // from a previous Speak() are processed against new text by System.Speech.
-        // Abort checking via SPVES_ABORT is not possible during synthesis.
+        // SAPI's volume for this utterance: 0 to 100, 100 being the voice's own
+        // level. The runtime scales the samples by it. SAPI does not do that for
+        // an engine, so until now the setting had no effect on any VoiceGarden
+        // voice: the only place it was read was BuildSSML, which no voice uses.
+        // The worker applies it: the runtime's settings belong to its thread.
+        float volume = 1.0f;
+        {
+            USHORT sapiVolume = 100;
+            if (FAILED(pOutputSite->GetVolume(&sapiVolume)))
+                sapiVolume = 100;
+            volume = static_cast<float>(sapiVolume) / 100.0f;
+        }
+        // Word events are placed in bytes of the audio SAPI asked for.
+        m_bytesPerSecond = pWaveFormatEx && pWaveFormatEx->nAvgBytesPerSec
+            ? static_cast<double>(pWaveFormatEx->nAvgBytesPerSec) : 24000.0 * 2;
+
+        // Synthesis on a worker thread, a piece of text at a time; this thread
+        // hands the result to SAPI in order and watches for a cancel.
+        m_stopRequested = false;
+        m_utteranceAudioBytes = 0;
+        m_queue.Clear();
         if (logger.should_log(spdlog::level::info))
-            LogInfo("Speak: RustTts generation begin");
-        try {
-            if (useSsml)
-                m_rustTts->SpeakSsml(speakText);
-            else
-                m_rustTts->Speak(speakText);
-        } catch (const std::exception& ex) {
-            LogErr("RustTts synthesis failed: {}", ex.what());
+            LogInfo("Speak: RustTts generation begin ({} chars, volume {}, {} Hz)",
+                    wideText.size(), static_cast<int>(volume * 100.0f),
+                    pWaveFormatEx ? pWaveFormatEx->nSamplesPerSec : 0);
+
+        bool completed = false;
+        m_worker = std::thread(&CTTSEngine::SynthesizeOnWorker, this, std::move(wideText), useSsml, volume);
+        // On every way out: stop the worker, wait for it, drop what is left.
+        // Nothing may still be using the engine or the runtime once Speak
+        // returns. A cancel calls the runtime's stop: its local engines check
+        // it between chunks and between sentences.
+        ScopeGuard stopWorker([this, &completed]() noexcept
+            {
+                m_stopRequested = true;
+                if (!completed)
+                    m_rustTts->Stop();
+                m_queue.Wake();
+                if (m_worker.joinable())
+                    m_worker.join();
+                m_queue.Clear();
+            });
+
+        const size_t prebufferBytes = static_cast<size_t>(SynthesisPipeline::kPrebufferSeconds * m_bytesPerSecond);
+        bool startedWriting = false;
+        for (;;)
+        {
+            SynthesisPipeline::QueueItem item;
+            switch (m_queue.WaitAndPop(item, 50))
+            {
+            case SynthesisPipeline::Queue::Pop::Timeout:
+                // A model can be a long time making its first audio.
+                if (SiteAborted())
+                    return S_OK;
+                continue;
+            case SynthesisPipeline::Queue::Pop::Closed:
+                completed = true;
+                break;
+            case SynthesisPipeline::Queue::Pop::Item:
+                break;
+            }
+            if (completed || item.last)
+            {
+                completed = true;
+                break;
+            }
+
+            if (!startedWriting && !item.audio.empty())
+            {
+                // A cushion for the speaker before the first write. The audio
+                // in hand counts towards it. An utterance shorter than the
+                // cushion is all there is: the wait ends when the worker is
+                // done, and never lasts more than two seconds in any case.
+                startedWriting = true;
+                const size_t stillWanted = item.audio.size() < prebufferBytes ? prebufferBytes - item.audio.size() : 0;
+                const ULONGLONG waitBegan = GetTickCount64();
+                for (;;)
+                {
+                    const auto waited = m_queue.WaitForAudio(stillWanted, 50);
+                    if (waited != SynthesisPipeline::Queue::Wait::Timeout)
+                        break;   // enough audio, or the worker is done
+                    if (SiteAborted())
+                        return S_OK;
+                    if (GetTickCount64() - waitBegan > 2000)
+                        break;
+                }
+            }
+
+            if (!item.events.empty())
+                m_pOutputSite->AddEvents(item.events.data(), static_cast<ULONG>(item.events.size()));
+            if (!item.audio.empty())
+            {
+                // Returns 0 when SAPI would not take the audio.
+                if (OnAudioData(item.audio.data(), static_cast<ULONG>(item.audio.size())) == 0)
+                    return S_OK;
+            }
+            if (SiteAborted())
+                return S_OK;
         }
 
         if (logger.should_log(spdlog::level::info))
@@ -409,6 +479,124 @@ STDMETHODIMP CTTSEngine::Speak(DWORD /*dwSpeakFlags*/,
         return E_FAIL;
     }
 } /* CTTSEngine::Speak */
+
+bool CTTSEngine::SiteAborted() const noexcept
+{
+    // Called on SAPI's thread only, the thread Speak() was entered on.
+    return m_pOutputSite != nullptr && (m_pOutputSite->GetActions() & SPVES_ABORT) != 0;
+}
+
+// The worker thread of an utterance. Synthesises the text a sentence at a
+// time; the runtime's callbacks (registered in InitRustTtsVoice) add what each
+// sentence produces to m_piece, which is handed to the queue here.
+void CTTSEngine::SynthesizeOnWorker(std::wstring text, bool useSsml, float volume)
+{
+    try
+    {
+        SynthesizeOnWorkerImpl(text, useSsml, volume);
+    }
+    catch (const std::exception& ex)
+    {
+        // Nothing may escape a thread of its own: it would end the process.
+        LogErr("Speak: synthesis failed: {}", ex.what());
+    }
+    catch (...)
+    {
+        LogErr("Speak: synthesis failed");
+    }
+
+    // However it ended, SAPI's thread is waiting to be told.
+    SynthesisPipeline::QueueItem last;
+    last.last = true;
+    m_queue.Push(std::move(last), SIZE_MAX, m_stopRequested);
+    m_queue.Close();
+}
+
+void CTTSEngine::SynthesizeOnWorkerImpl(const std::wstring& text, bool useSsml, float volume)
+{
+    const size_t prebufferBytes = static_cast<size_t>(SynthesisPipeline::kPrebufferSeconds * m_bytesPerSecond);
+    const size_t maxLeadBytes = static_cast<size_t>(SynthesisPipeline::kMaxLeadSeconds * m_bytesPerSecond);
+    bool first = true;
+    unsigned failures = 0;
+
+    for (size_t at = 0; at < text.size() && !m_stopRequested;)
+    {
+        // The space after a sentence belongs to no piece.
+        while (at < text.size() && SynthesisPipeline::IsSpace(text[at]))
+            ++at;
+        if (at >= text.size())
+            break;
+
+        // Plain text is cut at sentence ends. Markup goes whole: a cut could
+        // fall inside a tag, and a document is one request to a provider.
+        const size_t end = useSsml ? text.size() : SynthesisPipeline::FindPieceEnd(text, at);
+
+        m_piece = SynthesisPipeline::PieceAssembler();
+        m_pieceStart = at;
+        m_boundarySearchPos = at;
+        // The first sentence goes as soon as there is a cushion to play, so
+        // that speech starts early; a later one is kept until it is complete,
+        // so that its word events can be placed in step, unless it grows so
+        // long that waiting for it would leave the speaker idle.
+        m_flushAtBytes = first ? prebufferBytes : maxLeadBytes;
+        if (first)
+            m_rustTts->SetVolume(volume);
+
+        const ULONGLONG began = GetTickCount64();
+        bool spoken = false;
+        try
+        {
+            const std::string piece = WStringToUTF8(text.substr(at, end - at));
+            spoken = useSsml ? m_rustTts->SpeakSsml(piece) : m_rustTts->Speak(piece);
+        }
+        catch (const std::exception& ex)
+        {
+            LogErr("RustTts synthesis failed: {}", ex.what());
+        }
+        const double seconds = static_cast<double>(GetTickCount64() - began) / 1000.0;
+
+        if (m_stopRequested)
+            break;   // cancelled: what the piece made is not wanted
+
+        const size_t madeBytes = m_piece.Bytes();
+        EmitPiece(true);
+
+        if (!spoken)
+        {
+            // The piece came to nothing (a provider's refusal, a network
+            // failure). The utterance goes on without it; two in a row end it.
+            LogWarn("Speak: the piece at {} ({} chars) produced no speech", at, end - at);
+            if (++failures >= 2)
+                break;
+        }
+        else
+        {
+            failures = 0;
+        }
+        if (logger.should_log(spdlog::level::debug))
+            LogDebug("Speak: piece {}-{} made {} bytes in {:.2f} s", at, end, madeBytes, seconds);
+        first = false;
+        at = end;
+    }
+}
+
+// Hands what the piece in hand has produced to the queue, in order. With
+// `complete` the piece is finished; otherwise what is there goes now, and the
+// rest of the piece follows as it comes.
+void CTTSEngine::EmitPiece(bool complete)
+{
+    // Worker thread only.
+    auto items = m_piece.Release(m_utteranceAudioBytes, m_bytesPerSecond, complete);
+    const size_t maxLeadBytes = static_cast<size_t>(SynthesisPipeline::kMaxLeadSeconds * m_bytesPerSecond);
+    for (auto& item : items)
+    {
+        m_utteranceAudioBytes += item.audio.size();
+        if (!m_queue.Push(std::move(item), maxLeadBytes, m_stopRequested))
+            return;   // cancelled: the rest is not wanted
+    }
+    if (!complete)
+        m_flushAtBytes = 0;
+}
 
 STDMETHODIMP CTTSEngine::GetOutputFormat(const GUID* /*pTargetFormatId*/, const WAVEFORMATEX* /*pTargetWaveFormatEx*/,
     GUID* pDesiredFormatId, WAVEFORMATEX** ppCoMemDesiredWaveFormatEx) noexcept
@@ -1110,31 +1298,31 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
         m_rustTts->SetVoice(WStringToUTF8(std::wstring(pszVoice.m_psz)));
     }
 
-    // Register callbacks that route audio and events back to CTTSEngine
+    // Register callbacks that route audio and events back to CTTSEngine.
+    // The runtime calls them on the thread that synthesises: the worker thread
+    // of an utterance. They add to the piece in hand; the queue carries that
+    // to SAPI's thread, which alone touches the site.
     m_rustTts->SetOnAudio([this](const uint8_t* data, uint32_t len) {
-        std::lock_guard<std::recursive_mutex> lock(m_outputSiteMutex);
-        if (m_pOutputSite && len > 0)
-        {
-            // Write audio to the SAPI output site
-            OnAudioData(const_cast<uint8_t*>(data), len);
-        }
+        if (m_stopRequested || len == 0)
+            return;
+        m_piece.AddAudio(data, len);
+        // A piece is held until it is complete, so that its word events can be
+        // placed in step with it — except one meant to stream (the first piece
+        // once there is a cushion to play) or one grown as long as the worker
+        // may ever run ahead; see SynthesizeOnWorker.
+        if (m_piece.HeldBytes() >= m_flushAtBytes)
+            EmitPiece(false);
     });
 
     m_rustTts->SetOnBoundary([this](const char* word, int32_t charOffset,
-                                    int32_t charLen, float startS, float endS,
+                                    int32_t charLen, float startS, float /*endS*/,
                                     bool estimated) {
-        // Skip events with invalid timing rather than corrupt the stream
-        if (startS < 0)
-            return;
-
         // `estimated` is false when the engine measured the timing (cloud
-        // provider timings) and true for synthetic interpolations
-        // (sherpa-onnx). Measured offsets are trusted verbatim — in
-        // particular they must never be shifted by the online silence/delay
-        // compensation, which is only meaningful for estimated timings
-        // (issue #15).
-        uint64_t offsetTicks = static_cast<uint64_t>(startS * 1e7);
-        ULONGLONG audioBytes = WaveTicksToBytes(offsetTicks);
+        // provider timings) and true for estimates (sherpa-onnx, and every
+        // engine without timings of its own). Where in the audio the event
+        // goes follows from that: see PieceAssembler.
+        if (!estimated && startS < 0)
+            return;   // a measurement without its time is nothing to go by
 
         ULONG sapiOffset = 0;
         ULONG sapiLen = 0;
@@ -1146,15 +1334,38 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
                 // SSML mode: Rust reports offsets into the built SSML
                 // document; map them back to SAPI source offsets.
                 ULONG ssmlOffset = static_cast<ULONG>(charOffset);
+                sapiLen = static_cast<ULONG>(charLen);
                 MapTextOffset(ssmlOffset, sapiLen);
                 sapiOffset = ssmlOffset;
             }
             else
             {
-                // Plain-text mode: offsets index the extracted plain text.
-                sapiOffset = TranslateOffset(static_cast<ULONG>(charOffset));
+                // Plain-text mode: offsets index the piece, which begins at
+                // m_pieceStart in the text of the utterance.
+                size_t at = m_pieceStart + static_cast<size_t>(charOffset);
+                size_t len = static_cast<size_t>(charLen);
+                // The place reported must hold the word. When it does not — a
+                // provider's offsets run on past a comma — the word is taken
+                // where it is, a few characters on, so that what the event
+                // points at is the word and not the space before it.
+                if (word && *word)
+                {
+                    const std::wstring wordW = UTF8ToWString(word);
+                    const std::wstring& text = m_plainSpeakText;
+                    if (at > text.size() || at + len > text.size() || text.compare(at, len, wordW) != 0)
+                    {
+                        const size_t from = at > m_pieceStart + 4 ? at - 4 : m_pieceStart;
+                        const size_t found = text.find(wordW, from);
+                        if (found != std::wstring::npos && found <= at + 16)
+                        {
+                            at = found;
+                            len = wordW.size();
+                        }
+                    }
+                }
+                sapiOffset = TranslateOffset(static_cast<ULONG>(at));
+                sapiLen = static_cast<ULONG>(len);
             }
-            sapiLen = static_cast<ULONG>(charLen);
             emit = true;
         }
         else if (word && *word && !m_plainSpeakText.empty())
@@ -1191,21 +1402,20 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
             return;
         }
 
-        LogInfo("RustTts boundary: word='{}' plainOffset={} sapiOffset={} len={} startS={:.3f} {}",
+        // startS is the runtime's own figure for the word: a provider's
+        // measurement, or an estimate that assumes 150 words a minute.
+        LogInfo("RustTts boundary: word='{}' plainOffset={} sapiOffset={} len={} startS={:.3f} after={} {}",
                 word ? word : "(null)", charOffset, sapiOffset, sapiLen, startS,
+                static_cast<ULONGLONG>(m_piece.Bytes()),
                 estimated ? "estimated" : "measured");
-
-        std::lock_guard lock(m_outputSiteMutex);
-        if (!m_pOutputSite) return;
 
         SPEVENT ev;
         ZeroMemory(&ev, sizeof(ev));
-        ev.ullAudioStreamOffset = audioBytes;
         ev.eEventId = SPEI_WORD_BOUNDARY;
         ev.elParamType = SPET_LPARAM_IS_UNDEFINED;
         ev.lParam = static_cast<LPARAM>(sapiOffset);
         ev.wParam = static_cast<WPARAM>(sapiLen);
-        m_pOutputSite->AddEvents(&ev, 1);
+        m_piece.AddEvent(ev, startS, estimated);
     });
 
     // Engines that fire mark callbacks (qwen3-local, cloud engines with SSML
@@ -1215,9 +1425,6 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
                                 float startS, float /*endS*/) {
         if (startS < 0 || !name)
             return;
-
-        uint64_t offsetTicks = static_cast<uint64_t>(startS * 1e7);
-        ULONGLONG audioBytes = WaveTicksToBytes(offsetTicks);
 
         std::wstring nameW = UTF8ToWString(name);
         ULONG sapiOffset = 0;
@@ -1241,28 +1448,32 @@ bool CTTSEngine::InitRustTtsVoice(ISpDataKey* pConfigKey)
             }
         }
 
-        std::lock_guard lock(m_outputSiteMutex);
-        if (!m_pOutputSite) return;
         // SPET_LPARAM_IS_STRING events are NOT copied by SAPI: the string
         // must outlive the client's event pump (which runs AFTER Speak
         // returns). A stack local here crashed the host app the moment it
         // processed the queued bookmark — keep names in a deque (stable
         // references) that is cleared at the start of the next utterance.
         m_markEventNames.emplace_back(std::move(nameW));
-        const wchar_t* stableName = m_markEventNames.back().c_str();
         SPEVENT ev;
         ZeroMemory(&ev, sizeof(ev));
-        ev.ullAudioStreamOffset = audioBytes;
         ev.eEventId = SPEI_TTS_BOOKMARK;
         ev.elParamType = SPET_LPARAM_IS_STRING;
-        ev.lParam = reinterpret_cast<LPARAM>(stableName);
-        ev.wParam = _wtol(stableName);
-        m_pOutputSite->AddEvents(&ev, 1);
+        ev.lParam = reinterpret_cast<LPARAM>(m_markEventNames.back().c_str());
+        ev.wParam = _wtol(m_markEventNames.back().c_str());
+        m_piece.AddEvent(ev, startS, false);
     });
 
     m_rustTts->SetOnViseme([this](int32_t visemeId, float offsetS) {
-        uint64_t offsetTicks = static_cast<uint64_t>(offsetS * 1e7);
-        OnViseme(offsetTicks, static_cast<uint32_t>(visemeId));
+        if (offsetS < 0)
+            return;
+        SPEVENT ev;
+        ZeroMemory(&ev, sizeof(ev));
+        ev.eEventId = SPEI_VISEME;
+        ev.elParamType = SPET_LPARAM_IS_UNDEFINED;
+        ev.wParam = 0;
+        // Cognitive Speech uses the same viseme ID values as SAPI
+        ev.lParam = MAKELONG(visemeId, 0);
+        m_piece.AddEvent(ev, offsetS, false);
     });
 
     m_rustTts->SetOnError([](const char* msg) {
@@ -1391,46 +1602,6 @@ int CTTSEngine::OnAudioData(uint8_t* data, uint32_t len)
         return 0;
     }
 }
-void CTTSEngine::OnBookmark(uint64_t offsetTicks, const std::wstring& bookmark)
-{
-    std::lock_guard lock(m_outputSiteMutex);
-    if (!m_pOutputSite) return;
-    SPEVENT ev = { 0 };
-    ev.ullAudioStreamOffset = WaveTicksToBytes(offsetTicks);
-    ev.eEventId = SPEI_TTS_BOOKMARK;
-    ev.elParamType = SPET_LPARAM_IS_STRING;
-    ev.lParam = reinterpret_cast<LPARAM>(bookmark.c_str());
-    ev.wParam = _wtol(bookmark.c_str());
-    m_pOutputSite->AddEvents(&ev, 1);
-}
-void CTTSEngine::OnBoundary(uint64_t audioOffsetTicks, uint32_t textOffset, uint32_t textLength, SPEVENTENUM boundaryType)
-{
-    std::lock_guard lock(m_outputSiteMutex);
-    if (!m_pOutputSite) return;
-    SPEVENT ev = { 0 };
-    ev.ullAudioStreamOffset = WaveTicksToBytes(audioOffsetTicks);
-    ev.eEventId = boundaryType;
-    ev.elParamType = SPET_LPARAM_IS_UNDEFINED;
-    ULONG offset = textOffset, length = textLength;
-    MapTextOffset(offset, length);
-    ev.lParam = offset;
-    ev.wParam = length;
-    m_pOutputSite->AddEvents(&ev, 1);
-}
-void CTTSEngine::OnViseme(uint64_t offsetTicks, uint32_t visemeId)
-{
-    std::lock_guard lock(m_outputSiteMutex);
-    if (!m_pOutputSite) return;
-    SPEVENT ev = { 0 };
-    ev.ullAudioStreamOffset = WaveTicksToBytes(offsetTicks);
-    ev.eEventId = SPEI_VISEME;
-    ev.elParamType = SPET_LPARAM_IS_UNDEFINED;
-    ev.wParam = 0;
-    // Cognitive Speech uses the same viseme ID values as SAPI 
-    ev.lParam = MAKELONG(visemeId, 0);
-    m_pOutputSite->AddEvents(&ev, 1);
-}
-
 void CTTSEngine::AppendTextFragToSsml(const SPVTEXTFRAG* pTextFrag)
 {
     // entities are converted to characters before passing in, so we have to convert it back to XML

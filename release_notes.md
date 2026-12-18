@@ -1,5 +1,36 @@
 # Release Notes
 
+## What's New in v0.9.0
+
+Long text is spoken a sentence at a time, so it starts sooner, can be stopped at once and no longer cuts off; word events are placed where the words are spoken; and the volume setting works. No change to the speech runtime (rust-tts-wrapper 1.21.4).
+
+### Long Text, a Sentence at a Time
+- **The adapter now makes a sentence at a time, on a thread of its own**, and hands each one to SAPI while it makes the next. Before, it made the whole utterance before SAPI heard any of it. SAPI keeps half a second of audio in front of the speaker, so an engine that wrote to SAPI as it went could never work ahead
+- **Speech starts after one sentence, however long the text.** An engine that makes a whole sentence, or a whole cloud response, before any of it exists used to keep the listener waiting for everything
+- **Kokoro no longer stutters on long text.** A 2,500 character utterance played for 141.5 s of speech spread over 215.7 s, with 48 gaps that came to 70 s of silence. It now takes 145.0 s with no gap. (Measured into a stream that takes audio at the pace of a speaker.)
+- **Edge voices no longer stop after a minute of a long utterance.** The speech runtime allows a WebSocket synthesis 60 seconds, and the engine used to be held to the speaker's pace: a 2,500 character utterance, 155 s of speech, came out as 74.5 s and then stopped with `Azure WebSocket synthesis timed out after 60 seconds`. A sentence a request leaves no request near the limit; the same utterance now comes out whole
+- Very short sentences go together ("Yes. No. Maybe." is one piece) and a sentence longer than 400 characters is cut after a word. SSML and Speech Markdown sent after the `\uE000\uE001` prefix go to the runtime whole, as before
+
+### Stopping
+- **Stop and Skip now take effect at once.** A 2,500 character utterance purged 8 seconds in, then a short sentence: before, the new sentence could start 105 s later on Piper, 200 s on Kokoro, 136 s on Kyutai Pocket-TTS and 55 s on Edge, because the adapter was held until the whole utterance was made. Now 0.1 s, 2.3 s, 1.2 s and 0.1 s
+- The adapter now calls the runtime's `stop` when SAPI asks for an utterance to be dropped. The runtime's local engines check it between chunks and between sentences; a cloud request already sent runs to its end
+
+### Word Events Where the Words Are
+- **A word's event is placed where the audio had got to when the runtime handed the word over**, not at the time the runtime had estimated for it. The runtime estimates at 150 words a minute, and a voice that speaks faster ran past the end of its own audio. On Piper amy-low (about 250 words a minute) the last third of a long sentence's words all arrived at the end and the rest were up to seconds late; a 22.05 kHz voice was a further 8.8% out, because a fixed 24 kHz was assumed. Now each sentence's first word fires as its speech begins (0 to 0.14 s before it, the model's own leading silence), and every word lands within 0.4 s of its place on the speaker
+- **Every word event carries its word.** The text at the event's position, for its length, is the word, on Piper, Kokoro, Kyutai Pocket-TTS and Edge. Before, Edge's were a character or more to the left after the first comma, and further off the longer the utterance; an event whose text does not match is now moved onto its word
+- As before, voices without timings of their own give positions within a sentence that are estimates, spread over the sentence's real length
+
+### Volume
+- **The volume set in Windows or in an app now applies to VoiceGarden voices.** Before, it was read only on a path no voice uses. Checked through SAPI: at volume 0 a VoiceGarden voice produced full-volume audio; it now produces silence (Edge leaves a rounding residue 60 dB below full scale)
+- The speed and pitch settings are still not passed on to offline voices
+
+### Not in This Release
+- **Inline SSML sent after the `\uE000\uE001` prefix is read out in part by offline voices.** For a model with no SSML support of its own, the speech runtime passes the markup's attributes to it as text, so a Piper voice says "version one point zero, xmlns…" before the sentence (several seconds; 13 s on Kyutai Pocket-TTS). This is so on v0.7.1 too. It belongs in the runtime (AACTools/rust-tts-wrapper#201)
+- **A voice slower than real time still pauses between sentences.** On the test machine Kokoro makes about a second of speech in a second, and only just keeps up
+- Up to 15 seconds of a voice's audio is kept ready for the speaker, so up to that much of its work is thrown away when speech is stopped
+
+---
+
 ## What's New in v0.7.1
 
 Three fixes: offline voices play at their right speed, word events arrive word by word, and the command line shows its output. rust-tts-wrapper 1.18.2.

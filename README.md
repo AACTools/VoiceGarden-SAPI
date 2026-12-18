@@ -123,7 +123,8 @@ The transcript can be filled in automatically (Windows speech recognition) and e
 
 | Component | Description |
 |-----------|-------------|
-| `VoiceGardenSAPIAdapter/` | C++ SAPI COM DLL — SSML building, offset mapping, audio streaming. Loads `rust_tts_wrapper.dll` for all synthesis |
+| `VoiceGardenSAPIAdapter/` | C++ SAPI COM DLL - SSML building, offset mapping, audio streaming. Loads `rust_tts_wrapper.dll` for all synthesis |
+| `VoiceGardenSAPIAdapter/SynthesisPipeline.h` | How an utterance is spoken: the text cut into sentences, and each sentence's audio and word events queued in step for SAPI (see below) |
 | `VoiceGardenSAPIAdapter/RustTts/` | C++ wrapper for the Rust DLL (dynamic loading, ABI canary, callback marshalling) |
 | `VoiceGarden.UI/` | Avalonia UI app — configuration, model management, voice preview, analytics |
 | `VoiceGarden.UI/Services/PiperSidecarGenerator.cs` | Generates piper `*.onnx.json` sidecars for sherpa-layout voices (piper config format; dormant-ready for engines that consume them) |
@@ -132,6 +133,17 @@ The transcript can be filled in automatically (Windows speech recognition) and e
 | `assets/` + `scripts/generate-icons.py` | Brand icon source (shared with VoiceGarden-AVSynth) and the script that derives app.ico, logos and the installer icon |
 | `SherpaOnnx/` | Model discovery (voice enumerator scans for installed models) |
 | `Setup/` + `SetupLauncher/` | WiX MSI package + setup.exe bootstrapper |
+
+### How the adapter speaks an utterance
+
+SAPI keeps half a second of audio in front of the speaker, and holds an engine's write until the speaker has caught up. An engine that wrote to SAPI from the thread it synthesises on could never work ahead, so a voice that makes a whole sentence (or a whole cloud response) before any of it exists kept the listener waiting for the entire utterance.
+
+`SynthesisPipeline.h` deals with that. The adapter around it does four things:
+
+- **Speaks a sentence at a time, on a thread of its own.** Plain text is cut at sentence ends, and very short sentences go together. The first sentence goes to SAPI as soon as there is a cushion to play; each later one is made while the previous one plays, up to 15 seconds ahead of the speaker. Markup (the SSML and Speech Markdown a host sends after the `\uE000\uE001` prefix) goes to the runtime whole.
+- **Places each word event against the audio, not against an estimate.** The runtime estimates a word's time at 150 words a minute. The event is placed where the audio had got to when the runtime handed the word over, so a voice that speaks faster or slower than that stays in step. A word whose time the runtime measured (a provider's own timing) goes at that time. Either way, if the text at the reported position is not the reported word, the event is moved onto the word.
+- **Stops when SAPI asks.** When the host purges or skips, the adapter calls the runtime's `stop` and returns. The runtime's local engines check it between chunks and between sentences.
+- **Passes SAPI's volume to the runtime.** Before, the volume set in Windows or in an app had no effect on any VoiceGarden voice.
 
 ## SherpaOnnx Offline Voices
 
@@ -174,6 +186,11 @@ Each cloud engine needs its API key set in the Engine Config tab. Search voices 
 dotnet test VoiceGarden.UI.Tests\VoiceGarden.UI.Tests.csproj   # sidecar generator units
 .\scripts\test-rust-dll-pin.ps1                                 # CI ships the csproj-pinned rust DLL
 .\scripts\test-rust-abi.ps1                                     # export/ABI canary check incl. negative control
+```
+
+### Synthesis pipeline (no engine, no SAPI)
+```powershell
+.\scripts\test-synthesis-pipeline.ps1   # text cut into sentences; audio and word events in order
 ```
 
 ### Boundary crash test (Grid3 pattern)
@@ -225,7 +242,7 @@ python scripts\generate-icons.py     # app.ico, setup.ico, logo PNGs (needs Pill
 
 ### CI
 GitHub Actions workflow at `.github/workflows/msbuild.yml` builds all components on every push:
-- C++ adapter DLL (x64 + x86)
+- C++ adapter DLL (x64 + x86), after the synthesis pipeline tests
 - VoiceGarden.UI (Avalonia app with RustTtsWrapper.Bindings)
 - SherpaOnnxConfig + EngineConfig CLI tools
 - .NET adapter
