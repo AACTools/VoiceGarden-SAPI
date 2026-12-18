@@ -77,6 +77,17 @@ public partial class VoiceEntry : ObservableObject
 
     public bool ShowDownload => !IsDownloaded && (IsLocalGguf || CatalogModel?.CanDownload == true);
 
+    /// <summary>
+    /// The runtime has not checked this voice's model. It is still offered —
+    /// these are the only offline voice some thousand languages have — said
+    /// to be so, and listed after the voices the runtime has checked.
+    /// </summary>
+    public bool IsUnverified => CatalogModel?.IsUnverified == true;
+
+    public string UnverifiedBadge => IsUnverified ? Loc.GetString("UnverifiedVoice") : "";
+
+    public string UnverifiedToolTip => IsUnverified ? Loc.GetString("UnverifiedVoiceToolTip") : "";
+
     public string QualityBadge => string.IsNullOrEmpty(Quality) || Quality == "unknown" ? "" : Quality;
 
     public string Quantization { get; init; } = "";
@@ -148,6 +159,7 @@ public partial class VoiceEntry : ObservableObject
                 if (!string.IsNullOrEmpty(cm.License)) parts.Add($"Licence: {cm.License}");
                 if (!string.IsNullOrEmpty(cm.MinSherpaOnnxVersion)) parts.Add($"Needs sherpa-onnx {MinVersionText(cm)}+");
                 if (cm.Deprecated == true) parts.Add("Deprecated upstream — inference keeps working");
+                if (cm.IsUnverified) parts.Add(Loc.GetString("UnverifiedVoiceToolTip"));
             }
             if (LocalCatalogueModel is { } localModel)
             {
@@ -581,7 +593,12 @@ public partial class VoicesViewModel : ObservableObject
             var languages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var v in voices)
             {
-                var lang = string.IsNullOrEmpty(v.Language) ? "en-US" : v.Language;
+                // The voice's language as a tag ("de-DE"). The runtime may
+                // describe it in words, with the tag in brackets; the tag is
+                // what names the language for SAPI — an app asks for a voice
+                // by it, and xml:lang in SSML uses it.
+                var lang = LanguageKey.Tag(v.Language);
+                if (lang.Length == 0) lang = "en-US";
                 languages.Add(lang);
                 AllVoices.Add(new VoiceEntry
                 {

@@ -1,6 +1,6 @@
 # VoiceGarden-SAPI
 
-> Forked from [NaturalVoiceSAPIAdapter](https://github.com/gexgd0419/NaturalVoiceSAPIAdapter). Developed at [AACTools/VoiceGarden-SAPI](https://github.com/AACTools/VoiceGarden-SAPI).
+> Forked from [NaturalVoiceSAPIAdapter](https://github.com/gexgd0419/NaturalVoiceSAPIAdapter). Developed at [openassistive/VoiceGarden-SAPI](https://github.com/openassistive/VoiceGarden-SAPI).
 
 A [SAPI 5 text-to-speech engine][1] that connects **26 TTS engines** to any Windows application that supports SAPI voices — including Grid 3, Mind Express, Balabolka, Clicker, and any software using `System.Speech`.
 
@@ -17,16 +17,16 @@ Powered by [rust-tts-wrapper](https://github.com/AACTools/rust-tts-wrapper) for 
 | **Cloud TTS** | OpenAI, Google Cloud, AWS Polly, ElevenLabs, Cartesia, Deepgram | Yes |
 | **More cloud** | Watson, PlayHT, Wit.ai, Gemini, Qwen (Alibaba Cloud), Hume AI, xAI Grok, Fish Audio, Mistral, Murf, Unreal Speech, Resemble, Uplift AI, Models Lab | Yes |
 
-All engines support **word boundary events** for word highlighting in AAC software (Azure/Google report real timings, the rest audio-scaled estimates), and an event fires as its word is spoken. SSML bookmarks from cloud engines fire as real `SPEI_TTSBOOKMARK` events. One limit: the runtime reports a Phonon sentence's words only once the sentence's audio is complete ([#198](https://github.com/AACTools/rust-tts-wrapper/issues/198)). The adapter keeps each sentence back until it is made, so the events still follow the speech; it learns that of a voice from its first sentence, whose events therefore arrive together at the end.
+All engines support **word boundary events** for word highlighting in AAC software (Azure/Google report real timings, the rest audio-scaled estimates), and an event fires as its word is spoken. SSML bookmarks from cloud engines fire as real `SPEI_TTSBOOKMARK` events. One limit: where a voice reports a sentence's words only once its audio is complete — as Phonon voices did up to the speech runtime's 1.21.4 ([#198](https://github.com/AACTools/rust-tts-wrapper/issues/198), fixed in its 1.21.6) — the adapter keeps each sentence back until it is made, so the events still follow the speech; it learns that of a voice from its first sentence, whose events therefore arrive together at the end.
 
 ## Quick Start
 
 ### Install
 1. Download `setup.exe` from the [Releases][6] section.
 2. Run `setup.exe` — one administrator prompt, at its start — it installs the MSI and **auto-registers** the SAPI adapter.
-3. After installation, **VoiceGarden.UI.exe** launches automatically, without asking again.
-4. Go to the **SherpaOnnx** tab to download offline models, or the **Engine Config** tab to enter cloud API keys.
-5. Click **Install to SAPI** to promote voices to the Windows registry.
+3. After installation, **VoiceGarden.UI.exe** launches automatically, without asking again, and opens its **quick start**.
+4. In the quick start, choose your language and a voice, then click **Install this voice**. Voices marked *Offline* need no account, no key and — once downloaded — no internet; voices marked *Online* are Microsoft's Edge voices, free and without a key. VoiceGarden downloads the voice if it has to, installs it to SAPI, and makes sure the adapter is registered. The last page says which voice to pick in your speech app. **Hear it** plays a voice before you install it: from a short clip where the [TTS Voice Catalog dataset](https://github.com/willwade/TTS-Dataset) has one, or — for an offline voice with no clip — after fetching its model, the same download that installing it makes. The page says how many of the language's offline voices it lists, and can show more of them.
+5. For more voices, and for services that need a key (Azure, OpenAI, Google…), use the main app: **Engines** → **Credentials** → **Voices**. To run the quick start again, **Advanced** → **Set up a voice**. Where it is known, the quick start's language list says which of those services have a voice for a language.
 6. Restart your SAPI application (e.g., Grid 3) — the new voices appear in the voice list.
 
 ### Command line
@@ -50,6 +50,8 @@ cd "$env:ProgramFiles(x86)\VoiceGardenSAPI"
 .\voicegarden clones targets                              # models on this machine that can clone
 .\voicegarden clones create Mum kyutai-en-pocket-tts-int8 mum.wav --install   # clone + install (needs admin)
 .\voicegarden clones list                                 # saved cloned voices
+.\voicegarden quickstart                                  # what the quick start offers: its languages
+.\voicegarden quickstart de                               # the voices it would offer for German
 ```
 
 `voicegarden` runs the same command in VoiceGarden.UI.exe, waits for it to finish, and
@@ -139,10 +141,13 @@ The transcript can be filled in automatically (Windows speech recognition) and e
 | `VoiceGardenSAPIAdapter/` | C++ SAPI COM DLL - SSML building, offset mapping, audio streaming. Loads `rust_tts_wrapper.dll` for all synthesis |
 | `VoiceGardenSAPIAdapter/SynthesisPipeline.h` | How an utterance is spoken: the text cut into sentences, and each sentence's audio and word events queued in step for SAPI (see below) |
 | `VoiceGardenSAPIAdapter/RustTts/` | C++ wrapper for the Rust DLL (dynamic loading, ABI canary, callback marshalling) |
-| `VoiceGarden.UI/` | Avalonia UI app — configuration, model management, voice preview, analytics |
+| `VoiceGarden.UI/` | Avalonia UI app — quick start, configuration, model management, voice preview, analytics |
 | `VoiceGarden.UI/Services/PiperSidecarGenerator.cs` | Generates piper `*.onnx.json` sidecars for sherpa-layout voices (piper config format; dormant-ready for engines that consume them) |
+| `VoiceGarden.UI/Services/LanguageKey.cs`, `QuickStartCatalog.cs` | The quick start's rules, as plain functions: one key for a language however a catalogue spells it; which languages there are; the shortlist of voices for one of them |
+| `VoiceGarden.UI/Services/KeyedLanguages.cs`, `KeyedLanguagesTable.g.cs`, `PreviewClipsTable.g.cs`, `scripts/build-catalog-snapshot.ps1` | What the quick start takes from the [TTS Voice Catalog dataset](https://github.com/willwade/TTS-Dataset): which languages the services that need a key cover, beside what the speech runtime lists without one; and a short clip of each voice the dataset has one for. The tables are committed snapshots, written by the script, so builds do not need the dataset |
+| `VoiceGarden.UI/ViewModels/QuickStartViewModel.cs`, `VoiceGarden.UI/QuickStartWindow.axaml` | The quick start itself: choose a language, choose a voice, have it installed. The work behind it is in `Services/QuickStartActions.cs` |
 | `VoiceGarden.UI/Services/VoiceCloneService.cs` | Voice cloning: clone store, reference normalisation (24 kHz mono), `Clone-<name>` SAPI token mapping |
-| `VoiceGarden.UI.Tests/` | xunit tests: sidecar generator, local engines, voice cloning |
+| `VoiceGarden.UI.Tests/` | xunit tests: sidecar generator, local engines, voice cloning, the quick start's rules and flow |
 | `assets/` + `scripts/generate-icons.py` | Brand icon source (shared with VoiceGarden-AVSynth) and the script that derives app.ico, logos and the installer icon |
 | `SherpaOnnx/` | Model discovery (voice enumerator scans for installed models) |
 | `Setup/` + `SetupLauncher/` | WiX MSI package + setup.exe bootstrapper |
@@ -165,7 +170,7 @@ Fully offline neural TTS — no internet, no API keys, no cloud dependency.
 ### Supported model types
 - **Kokoro** — high-quality English models with multiple voices (`voices.bin`)
 - **Piper** — fast, lightweight VITS models (many languages)
-- **MMS** — Meta's Massively Multilingual Speech (1000+ languages)
+- **MMS** - Meta's Massively Multilingual Speech (1,100+ languages). The speech runtime has not checked these models, and VoiceGarden says so beside each one (**Unverified**): they work, and should be tried to see whether they sound right. In the Voices tab they come after the checked voices; in the quick start they are a last choice for a language. Such a voice reads only its own language's script.
 - **VITS** — standard VITS models
 - **Matcha** — matcha-TTS models with vocoder
 
@@ -188,6 +193,8 @@ See `docs/troubleshooting-grid3-voice-activation.md` for detailed Grid 3 trouble
 
 ### Edge browser voices
 Free, credential-free voices from Microsoft Edge's Read Aloud feature. Enable in Advanced settings → "Enable Edge browser voices". The Rust engine computes the Sec-MS-GEC token automatically.
+
+Each Edge voice is installed under its own language: `de-DE-KatjaNeural` is a German (Germany) voice, which an app asks for by `xml:lang="de-DE"`. Earlier releases installed every Edge voice as English (US), and so did `voicegarden promote` for every voice; the app corrects those the next time it starts ([#20](https://github.com/openassistive/VoiceGarden-SAPI/issues/20)).
 
 ### Other engines (OpenAI, Google, ElevenLabs, etc.)
 Each cloud engine needs its API key set in the Engine Config tab. Search voices by language name (e.g., "arabic", "gujarati") or voice ID.

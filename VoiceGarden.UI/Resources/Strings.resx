@@ -822,4 +822,78 @@
   <data name="CloneDeleteWarning" xml:space="preserve"><value>Delete this clone and its saved recording? This also uninstalls the voice from Windows.</value></data>
   <data name="CloneDeleteRecording" xml:space="preserve"><value>Delete clone and recording</value></data>
   <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <!-- The quick start: choose a language, choose a voice, have it installed. New text is English first; other languages fall back to it. -->
+  <data name="QuickStartTitle" xml:space="preserve"><value>Set up a voice</value></data>
+  <data name="QuickStartStepLanguage" xml:space="preserve"><value>Which language?</value></data>
+  <data name="QuickStartStepVoice" xml:space="preserve"><value>Choose a voice</value></data>
+  <data name="QuickStartStepInstall" xml:space="preserve"><value>Installing</value></data>
+  <data name="QuickStartStepDone" xml:space="preserve"><value>Your voice is ready</value></data>
+  <data name="QuickStartStepOf" xml:space="preserve"><value>Step {0} of 3</value></data>
+  <data name="QuickStartStepReady" xml:space="preserve"><value>Done</value></data>
+  <data name="QuickStartLanguageIntro" xml:space="preserve"><value>Which language do you want your speech app to speak?</value></data>
+  <data name="QuickStartSearchLanguage" xml:space="preserve"><value>Type to find a language</value></data>
+  <data name="QuickStartOfflineOnly" xml:space="preserve"><value>Only languages with voices that work offline</value></data>
+  <data name="QuickStartLoading" xml:space="preserve"><value>Looking for voices…</value></data>
+  <data name="QuickStartBadgeOffline" xml:space="preserve"><value>{0} offline</value></data>
+  <data name="QuickStartBadgeOfflineOne" xml:space="preserve"><value>Offline</value></data>
+  <data name="QuickStartBadgeOnline" xml:space="preserve"><value>Free online</value></data>
+  <data name="QuickStartKeyNote" xml:space="preserve"><value>Also {0}, with a key</value></data>
+  <data name="QuickStartKeyedNote" xml:space="preserve"><value>Voices that need a key (Azure, OpenAI, Google…) are set up in the main app, under Credentials.</value></data>
+  <data name="QuickStartOnlineProblem" xml:space="preserve"><value>Online voices could not be listed just now, so only offline ones are offered. ({0})</value></data>
+  <data name="QuickStartVoicesFor" xml:space="preserve"><value>Voices for {0}</value></data>
+  <data name="QuickStartNoVoices" xml:space="preserve"><value>There is no voice to offer for {0} yet. Allow online voices, or look in the main app.</value></data>
+  <data name="QuickStartMoreVoices" xml:space="preserve"><value>More voices for this language, and services that need a key, are in the main app.</value></data>
+  <data name="QuickStartKindOnline" xml:space="preserve"><value>Online · free · no key</value></data>
+  <data name="QuickStartKindOfflineSize" xml:space="preserve"><value>Works offline · {0:N0} MB</value></data>
+  <data name="QuickStartKindOffline" xml:space="preserve"><value>Works offline</value></data>
+  <data name="QuickStartOffline" xml:space="preserve"><value>Offline</value></data>
+  <data name="QuickStartOnline" xml:space="preserve"><value>Online</value></data>
+  <data name="QuickStartInstalled" xml:space="preserve"><value>Installed</value></data>
+  <data name="QuickStartNoteRecommended" xml:space="preserve"><value>Recommended</value></data>
+  <data name="QuickStartNoteHigherQuality" xml:space="preserve"><value>Higher quality, larger and slower</value></data>
+  <data name="QuickStartNoteSmallFast" xml:space="preserve"><value>Small and fast</value></data>
+  <data name="QuickStartFamilyEdge" xml:space="preserve"><value>Microsoft Edge</value></data>
+  <data name="QuickStartGenderFemale" xml:space="preserve"><value>female</value></data>
+  <data name="QuickStartGenderMale" xml:space="preserve"><value>male</value></data>
+  <data name="QuickStartInstall" xml:space="preserve"><value>Install this voice</value></data>
+  <data name="QuickStartAlreadyInstalled" xml:space="preserve"><value>Already installed</value></data>
+  <data name="QuickStarting" xml:space="preserve"><value>Getting ready…</value></data>
+  <data name="QuickStartRegistering" xml:space="preserve"><value>Registering VoiceGarden with Windows…</value></data>
+  <data name="QuickStartInstalling" xml:space="preserve"><value>Installing</value></data>
+  <data name="QuickStartAdapterMissing" xml:space="preserve"><value>The VoiceGarden adapter is not installed on this computer, so a voice could not be used. Run setup.exe to install it, then come back here.</value></data>
+  <data name="QuickStartAdapterFailed" xml:space="preserve"><value>VoiceGarden could not be registered with Windows. Open the Advanced tab to register it there.</value></data>
+  <data name="QuickStartVoiceGone" xml:space="preserve"><value>That voice is no longer offered.</value></data>
+  <data name="QuickStartTheVoice" xml:space="preserve"><value>the voice</value></data>
+  <data name="QuickStartDoneTitle" xml:space="preserve"><value>{0} is ready</value></data>
+  <data name="QuickStartDoneHeading" xml:space="preserve"><value>Your voice is ready</value></data>
+  <data name="QuickStartDoneDetail" xml:space="preserve"><value>In your speech app, choose the voice “{0}”. If the app was already open, close it and open it again so that it sees the new voice.</value></data>
+  <data name="QuickStartHearIt" xml:space="preserve"><value>Hear it</value></data>
+  <data name="QuickStartHearItNote" xml:space="preserve"><value>A voice that works offline can be heard once its model is on this computer: after it is installed, or if you have chosen it before.</value></data>
+  <data name="QuickStartPickAnother" xml:space="preserve"><value>Choose another voice</value></data>
+  <data name="QuickStartFinish" xml:space="preserve"><value>Finish</value></data>
+  <data name="QuickStartSkipForNow" xml:space="preserve"><value>Skip for now</value></data>
+  <data name="QuickStartWhatWeCollect" xml:space="preserve"><value>What this shares</value></data>
+  <data name="QuickStartLoadProblem" xml:space="preserve"><value>The voices could not be listed: {0}</value></data>
+  <data name="QuickStartRunAgainTitle" xml:space="preserve"><value>Set up a voice</value></data>
+  <data name="QuickStartRunAgainHint" xml:space="preserve"><value>Choose a language and a voice, and VoiceGarden installs it for you. It is the setup that runs the first time; it can be run again at any time.</value></data>
+  <data name="QuickStartRunAgain" xml:space="preserve"><value>Set up a voice</value></data>
+  <data name="QuickStartBadgeOfflineUnverified" xml:space="preserve"><value>{0} offline, unverified</value></data>
+  <data name="QuickStartBadgeOfflineUnverifiedOne" xml:space="preserve"><value>1 offline, unverified</value></data>
+  <data name="QuickStartUnverifiedNote" xml:space="preserve"><value>Unverified: try it and see</value></data>
+  <data name="QuickStartTypeToHear" xml:space="preserve"><value>Type something in {0} to hear this voice</value></data>
+  <data name="QuickStartUnverifiedHint" xml:space="preserve"><value>The speech runtime has not checked this voice, and it reads only its own language’s script. Hear it with a few words of yours before you install it.</value></data>
+  <data name="UnverifiedVoice" xml:space="preserve"><value>Unverified</value></data>
+  <data name="UnverifiedVoiceToolTip" xml:space="preserve"><value>The speech runtime has not checked this model. It may not sound right: try it and see.</value></data>
+  <data name="PreviewNoSample" xml:space="preserve"><value>There is no sample line in this language to play. Hear the voice in your speech app.</value></data>
+  <data name="QuickStartKeyNoteMore" xml:space="preserve"><value>Also {0} and {1} more, with a key</value></data>
+  <data name="QuickStartClipNote" xml:space="preserve"><value>Plays a short sample of this voice from the TTS Voice Catalog. To hear it read words of your own, install it first.</value></data>
+  <data name="QuickStartDownloadToHearNote" xml:space="preserve"><value>To hear this voice, its model is downloaded first: the same download that installing it makes.</value></data>
+  <data name="QuickStartFetchingToHear" xml:space="preserve"><value>Getting the voice so that it can be heard</value></data>
+  <data name="QuickStartShowAll" xml:space="preserve"><value>Show more</value></data>
+  <data name="QuickStartShowSuggested" xml:space="preserve"><value>Show the suggested ones only</value></data>
+  <data name="QuickStartShowingSomeVoices" xml:space="preserve"><value>{0} of the {1} offline voices for {2} are listed here, the best ones first; the rest are in the main app, under Voices.</value></data>
+  <data name="QuickStartShowingTheRest" xml:space="preserve"><value>{0} of the {1} offline voices for {2} are listed here. The others are models with several voices in them, which are chosen in the main app, under Voices.</value></data>
+  <data name="QuickStartShowingAllVoices" xml:space="preserve"><value>All {0} offline voices for {1}, the suggested ones first.</value></data>
+  <data name="QuickStartShowingFewVoices" xml:space="preserve"><value>The {0} offline voices for {1}.</value></data>
+  <data name="QuickStartOneOfflineVoice" xml:space="preserve"><value>The one offline voice for {0}.</value></data>
 </root>

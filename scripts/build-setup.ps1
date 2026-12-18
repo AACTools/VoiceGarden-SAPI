@@ -42,7 +42,7 @@ $productName = "VoiceGardenSAPI"
 $manufacturer = "VoiceGarden"
 $installFolderName = "VoiceGardenSAPI"
 $installerShortcutName = "VoiceGardenSAPI"
-$projectUrl = "https://github.com/AACTools/VoiceGarden-SAPI"
+$projectUrl = "https://github.com/openassistive/VoiceGarden-SAPI"
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
     # No version passed (CI passes the tag version; local builds use

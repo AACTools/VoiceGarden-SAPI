@@ -1,0 +1,237 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:lang="using:VoiceGarden.UI.Markup"
+        xmlns:vm="using:VoiceGarden.UI.ViewModels"
+        x:Class="VoiceGarden.UI.QuickStartWindow"
+        x:DataType="vm:QuickStartViewModel"
+        Title="{lang:Localize QuickStartTitle}"
+        Width="720" Height="680"
+        MinWidth="620" MinHeight="620"
+        CanResize="False"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        SystemDecorations="Full"
+        Background="White">
+
+    <!-- Which language, which voice: the chosen row must be unmistakable,
+         because it is the one that will be installed. The app's usual tint
+         for a selected row is too pale to tell from the list's grey. -->
+    <Window.Styles>
+        <Style Selector="ListBox">
+            <Setter Property="Background" Value="White"/>
+        </Style>
+        <Style Selector="ListBoxItem:selected /template/ ContentPresenter">
+            <Setter Property="Background" Value="#FDE4CC"/>
+        </Style>
+        <Style Selector="ListBoxItem:selected">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto, Auto, *, Auto">
+
+        <!-- Header band: who this is, which step, how many -->
+        <Border Grid.Row="0" Background="{StaticResource VGAccentBrush}" Padding="36,22,36,18">
+            <Grid ColumnDefinitions="Auto, *, Auto">
+                <Image Grid.Column="0" Source="/Assets/logo-small.png" Width="56" Height="56" VerticalAlignment="Center"/>
+                <StackPanel Grid.Column="1" Margin="16,0,0,0" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{lang:Localize AppName}" FontSize="22" FontWeight="Bold"
+                               Foreground="{StaticResource VGForegroundBrush}"/>
+                    <TextBlock Text="{Binding PageTitle}" FontSize="14" Foreground="{StaticResource VGMutedBrush}"/>
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding StepCount}" FontSize="13" VerticalAlignment="Center"
+                           Foreground="{StaticResource VGMutedBrush}"/>
+            </Grid>
+        </Border>
+
+        <!-- What went wrong, on whichever page it did -->
+        <Border Grid.Row="1" Classes="Banner BannerError" Margin="36,16,36,0" IsVisible="{Binding HasProblem}">
+            <TextBlock Text="{Binding ProblemText}" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Assertive"/>
+        </Border>
+
+        <Grid Grid.Row="2">
+
+            <!-- Screen reader page announcer -->
+            <TextBlock x:Name="PageAnnouncer" IsVisible="False" Text="{Binding PageTitle}"
+                       AutomationProperties.LiveSetting="Assertive"/>
+
+            <!-- ===== PAGE: THE LANGUAGE ===== -->
+            <StackPanel IsVisible="{Binding IsLanguagePage}" Margin="36,20,36,12" Spacing="12">
+                <TextBlock Text="{lang:Localize QuickStartLanguageIntro}" TextWrapping="Wrap" FontSize="15"
+                           Foreground="{StaticResource VGForegroundBrush}"/>
+                <TextBox Text="{Binding LanguageFilter, Delay=200}"
+                         Watermark="{lang:Localize QuickStartSearchLanguage}"
+                         AutomationProperties.Name="{lang:Localize QuickStartSearchLanguage}"/>
+                <CheckBox Content="{lang:Localize QuickStartOfflineOnly}" IsChecked="{Binding OfflineOnly}"
+                          AutomationProperties.Name="{lang:Localize QuickStartOfflineOnly}"/>
+                <TextBlock Text="{lang:Localize QuickStartLoading}" IsVisible="{Binding IsLoading}" Classes="Hint"/>
+                <ListBox ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}"
+                         MinHeight="160" MaxHeight="270"
+                         AutomationProperties.Name="{lang:Localize QuickStartStepLanguage}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:QuickStartLanguageRow">
+                            <Grid ColumnDefinitions="*">
+                                <!-- Two lines: the language, then what exists for it — so that a long
+                                     list of services never squeezes the language's name. -->
+                                <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="{Binding NativeName}" FontSize="15" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource VGForegroundBrush}"/>
+                                        <TextBlock Text="{Binding EnglishName}" FontSize="13" VerticalAlignment="Center"
+                                                   Foreground="{StaticResource VGMutedBrush}"/>
+                                    </StackPanel>
+                                    <WrapPanel>
+                                        <TextBlock Text="{Binding Availability}" FontSize="12" Margin="0,0,12,0"
+                                                   Foreground="{StaticResource VGMutedBrush}"/>
+                                        <TextBlock Text="{Binding KeyNote}" IsVisible="{Binding HasKeyNote}"
+                                                   FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap" MaxWidth="560"
+                                                   Foreground="#B45309"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="{Binding OnlineNote}" IsVisible="{Binding HasOnlineNote}" TextWrapping="Wrap"
+                           FontSize="12" Foreground="#B45309"
+                           AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock Text="{lang:Localize QuickStartKeyedNote}" TextWrapping="Wrap" Classes="Hint" Margin="0,2,0,0"/>
+            </StackPanel>
+
+            <!-- ===== PAGE: THE VOICE =====
+                 A grid, not a stack: the list takes the room that is left and
+                 scrolls, where in a stack it would grow past the window. -->
+            <Grid IsVisible="{Binding IsVoicePage}" Margin="36,20,36,12" RowDefinitions="Auto, *, Auto, Auto, Auto, Auto">
+                <TextBlock Grid.Row="0" Text="{Binding VoicePageHeading}" FontSize="17" FontWeight="SemiBold"
+                           Foreground="{StaticResource VGForegroundBrush}" Margin="0,0,0,12"/>
+                <ListBox Grid.Row="1" ItemsSource="{Binding Suggestions}" SelectedItem="{Binding SelectedVoice}"
+                         MinHeight="120"
+                         AutomationProperties.Name="{lang:Localize QuickStartStepVoice}">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:QuickStartVoiceRow">
+                            <Grid ColumnDefinitions="Auto, *, Auto">
+                                <Border Grid.Column="0" Classes="Badge BadgeOffline" IsVisible="{Binding IsOffline}">
+                                    <TextBlock Text="{lang:Localize QuickStartOffline}"/>
+                                </Border>
+                                <Border Grid.Column="0" Classes="Badge BadgeCloud" IsVisible="{Binding !IsOffline}">
+                                    <TextBlock Text="{lang:Localize QuickStartOnline}"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="14,0,8,0" Spacing="2" VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <TextBlock Text="{Binding Title}" FontSize="15" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource VGForegroundBrush}"/>
+                                        <Border Classes="Badge BadgeInstalled" IsVisible="{Binding IsInstalled}">
+                                            <TextBlock Text="{lang:Localize QuickStartInstalled}"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding Family}" FontSize="12"
+                                               Foreground="{StaticResource VGMutedBrush}"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Spacing="2" VerticalAlignment="Center"
+                                            HorizontalAlignment="Right">
+                                    <TextBlock Text="{Binding Kind}" FontSize="12" HorizontalAlignment="Right"
+                                               Foreground="{StaticResource VGMutedBrush}"/>
+                                    <TextBlock Text="{Binding PlainNote}" IsVisible="{Binding !!PlainNote.Length}" FontSize="12"
+                                        FontWeight="SemiBold" HorizontalAlignment="Right"
+                                        Foreground="{StaticResource VGPrimaryBrush}"/>
+                                    <!-- Unverified is no recommendation, and is not written as one -->
+                                    <TextBlock Text="{Binding CautionNote}" IsVisible="{Binding !!CautionNote.Length}" FontSize="12"
+                                        FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="#B45309"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Grid.Row="2" Text="{Binding NoSuggestionsText}" IsVisible="{Binding !HasSuggestions}"
+                           TextWrapping="Wrap" Classes="Hint" Margin="0,0,0,12"/>
+                <!-- An unverified voice is heard with words typed for it -->
+                <StackPanel Grid.Row="3" IsVisible="{Binding TypesPreview}" Spacing="6" Margin="0,0,0,12">
+                    <TextBox Text="{Binding PreviewText, Delay=200}" Watermark="{Binding PreviewWatermark}"
+                             AutomationProperties.Name="{Binding PreviewWatermark}"/>
+                    <TextBlock Text="{lang:Localize QuickStartUnverifiedHint}" TextWrapping="Wrap" Classes="Hint"/>
+                </StackPanel>
+                <!-- What "Hear it" will do, where that is more than play the voice -->
+                <TextBlock Grid.Row="4" Text="{Binding HearItNote}" IsVisible="{Binding HasHearItNote}"
+                           TextWrapping="Wrap" Classes="Hint" Margin="0,0,0,12"/>
+                <!-- How many of the offline voices the language has are listed here, and the rest -->
+                <StackPanel Grid.Row="5" Spacing="6">
+                    <TextBlock Text="{Binding VoicesCountNote}" IsVisible="{Binding HasOfflineVoices}" TextWrapping="Wrap" Classes="Hint"/>
+                    <Button Content="{Binding AllVoicesButtonText}" Command="{Binding ToggleAllVoicesCommand}"
+                            IsVisible="{Binding CanToggleAllVoices}" Classes="Secondary" HorizontalAlignment="Left"
+                            Padding="10,4" FontSize="12"/>
+                    <TextBlock Text="{lang:Localize QuickStartMoreVoices}" TextWrapping="Wrap" Classes="Hint"/>
+                </StackPanel>
+            </Grid>
+            <!-- ===== PAGE: INSTALLING ===== -->
+            <StackPanel IsVisible="{Binding IsInstallingPage}" Margin="36,24,36,12" Spacing="16"
+                        VerticalAlignment="Center">
+                <TextBlock Text="{Binding InstallingHeading}" FontSize="15"
+                           Foreground="{StaticResource VGMutedBrush}"/>
+                <TextBlock Text="{Binding InstallingName}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"
+                           Foreground="{StaticResource VGForegroundBrush}"/>
+                <ProgressBar Value="{Binding InstallProgress}" Maximum="100" Height="8"
+                             AutomationProperties.Name="{lang:Localize QuickStartStepInstall}"/>
+                <TextBlock Text="{Binding InstallStatus}" FontSize="13"
+                           Foreground="{StaticResource VGMutedBrush}" TextWrapping="Wrap"
+                           AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+
+            <!-- ===== PAGE: DONE ===== -->
+            <ScrollViewer IsVisible="{Binding IsDonePage}">
+            <StackPanel Margin="36,24,36,12" Spacing="14">
+                <TextBlock Text="{Binding DoneTitle}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"
+                           Foreground="{StaticResource VGForegroundBrush}"/>
+                <TextBlock Text="{Binding DoneDetail}" FontSize="14" LineHeight="21" TextWrapping="Wrap"
+                           Foreground="{StaticResource VGForegroundBrush}"/>
+                <Border Background="{StaticResource VGAccentBrush}" CornerRadius="8" Padding="16,12">
+                    <StackPanel Spacing="6">
+                        <CheckBox Content="{lang:Localize EnableAnalytics}" IsChecked="{Binding ShareUsageData}"
+                                  AutomationProperties.HelpText="{lang:Localize AnalyticsHint}"/>
+                        <Expander Header="{lang:Localize QuickStartWhatWeCollect}" HorizontalAlignment="Left">
+                            <StackPanel Spacing="6" Margin="0,8,4,0" MaxWidth="560">
+                                <TextBlock Text="{lang:Localize WhatWeCollect}" FontSize="13" FontWeight="SemiBold"/>
+                                <TextBlock Text="{lang:Localize WhatWeCollectList}" FontSize="13" TextWrapping="Wrap" LineHeight="19"/>
+                                <TextBlock Text="{lang:Localize WhatWeDontCollect}" FontSize="13" FontWeight="SemiBold"/>
+                                <TextBlock Text="{lang:Localize WhatWeDontCollectList}" FontSize="13" TextWrapping="Wrap" LineHeight="19"/>
+                                <TextBlock Text="{lang:Localize PrivacyChangeAnytime}" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{StaticResource VGMutedBrush}"/>
+                            </StackPanel>
+                        </Expander>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+            </ScrollViewer>
+        </Grid>
+
+        <!-- ===== FOOTER ===== -->
+        <Border Grid.Row="3" Background="{StaticResource VGAccentBrush}"
+                BorderBrush="{StaticResource VGBorderBrush}" BorderThickness="0,1,0,0" Padding="36,14">
+            <Grid ColumnDefinitions="*, Auto">
+                <Button Grid.Column="0" Content="{lang:Localize Back}" Command="{Binding BackCommand}"
+                        IsVisible="{Binding IsVoicePage}" Classes="Secondary" HorizontalAlignment="Left"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                    <!-- The language -->
+                    <Button Content="{lang:Localize QuickStartSkipForNow}" Command="{Binding FinishCommand}"
+                            IsVisible="{Binding IsLanguagePage}" Classes="Secondary"/>
+                    <Button Content="{lang:Localize Next}" Command="{Binding NextCommand}"
+                            IsVisible="{Binding IsLanguagePage}" Classes="Primary"/>
+                    <!-- The voice -->
+                    <Button Content="{lang:Localize QuickStartHearIt}" Command="{Binding PreviewCommand}"
+                            IsVisible="{Binding IsVoicePage}" Classes="Secondary"/>
+                    <Button Content="{Binding InstallButtonText}" Command="{Binding InstallCommand}"
+                            IsVisible="{Binding IsVoicePage}" Classes="Primary"/>
+                    <!-- Installing -->
+                    <Button Content="{lang:Localize Cancel}" Command="{Binding CancelInstallCommand}"
+                            IsVisible="{Binding IsInstallingPage}" Classes="Secondary"/>
+                    <!-- Done -->
+                    <Button Content="{lang:Localize QuickStartPickAnother}" Command="{Binding PickAnotherCommand}"
+                            IsVisible="{Binding IsDonePage}" Classes="Secondary"/>
+                    <Button Content="{lang:Localize QuickStartFinish}" Command="{Binding FinishCommand}"
+                            IsVisible="{Binding IsDonePage}" Classes="Primary"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+    </Grid>
+</Window>

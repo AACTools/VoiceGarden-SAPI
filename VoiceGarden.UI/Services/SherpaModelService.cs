@@ -44,13 +44,23 @@ public class SherpaModelService
         [JsonPropertyName("license_url")] public string? LicenseUrl { get; set; }
         [JsonPropertyName("min_sherpa_onnx_version")] public string? MinSherpaOnnxVersion { get; set; }
         [JsonPropertyName("readiness")] public string? Readiness { get; set; }
+        /// <summary>
+        /// The runtime has not checked that this model works and sounds right.
+        /// It can still be downloaded, with that said beside it: every MMS
+        /// model is one, and they are the only offline voice some thousand
+        /// languages have.
+        /// </summary>
+        public bool IsUnverified => Readiness == "unverified";
         public bool CanDownload => !string.IsNullOrEmpty(Url)
             && !Url.Contains("fp16", StringComparison.OrdinalIgnoreCase)
-            && (Readiness is "ready" or "needs_bundle"
+            && (Readiness is "ready" or "needs_bundle" or "unverified"
                 || Readiness == "needs_assets:vocoder" && ModelType.Equals("zipvoice", StringComparison.OrdinalIgnoreCase));
+        /// <summary>Downloadable, and checked by the runtime.</summary>
+        public bool CanDownloadChecked => CanDownload && !IsUnverified;
         // The clone flow supplies the reference WAV and transcript; the downloader
-        // already provisions the shared ZipVoice vocoder before the model.
-        public bool CanDownloadForClone => CanDownload || (Readiness == "needs_assets:vocoder-reference"
+        // already provisions the shared ZipVoice vocoder before the model. It
+        // takes only models the runtime has checked.
+        public bool CanDownloadForClone => CanDownloadChecked || (Readiness == "needs_assets:vocoder-reference"
             && ModelType.Equals("zipvoice", StringComparison.OrdinalIgnoreCase)
             && !string.IsNullOrEmpty(Url) && !Url.Contains("fp16", StringComparison.OrdinalIgnoreCase));
         [JsonPropertyName("deprecated")] public bool? Deprecated { get; set; }
@@ -757,7 +767,7 @@ public class SherpaModelService
         var isArchive = lastSegment.EndsWith(".tar.bz2") || lastSegment.EndsWith(".tar");
         if (!isArchive)
         {
-            await DownloadHfDirectoryAsync(model.Url, destDir, model.Id, progress);
+            await DownloadHfDirectoryAsync(model, destDir, progress);
             return;
         }
 
@@ -910,55 +920,89 @@ public class SherpaModelService
     }
 
     /// <summary>
-    /// Download individual files from a HuggingFace directory URL.
-    /// MMS models are stored as directories with model.onnx, tokens.txt, etc.
+    /// Download a model the catalogue gives as a Hugging Face directory —
+    /// MMS models, and a few others — file by file: model.onnx, tokens.txt
+    /// and, where the model has one, lexicon.txt.
     /// </summary>
-    private static async Task DownloadHfDirectoryAsync(string baseUrl, string destDir, string modelId,
+    /// <remarks>
+    /// Each file is written under a ".part" name and given its own only once
+    /// all of them are here. Written under its own name from the start, a
+    /// model.onnx whose download died halfway stayed behind as what a scan
+    /// takes for a downloaded model: offered for install, and refused by the
+    /// runtime for want of the tokens.txt that never came.
+    /// </remarks>
+    private static async Task DownloadHfDirectoryAsync(CatalogModel model, string destDir,
         IProgress<(int percent, string status)>? progress)
     {
-        // Files to download for MMS models (in priority order)
-        var files = new[] { "model.onnx", "tokens.txt", "lexicon.txt", "espeak-ng-data" };
+        // An MMS model reads the characters in its tokens file and no others:
+        // without it there is nothing for it to read. For the other families
+        // on this route tokens.txt is tried and done without, as before.
+        var tokensRequired = model.ModelType.Equals("mms", StringComparison.OrdinalIgnoreCase);
+        var baseUrl = model.Url;
+        var modelId = model.Id;
+        var tokensPart = Path.Combine(destDir, "tokens.txt.part");
+        var lexiconPart = Path.Combine(destDir, "lexicon.txt.part");
 
         Directory.CreateDirectory(destDir);
+        foreach (var stale in Directory.GetFiles(destDir, "*.part")) TryDelete(stale);
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
 
-        // First, probe which files exist by trying to download model.onnx (required)
-        var modelUrl = $"{baseUrl}/model.onnx";
-        progress?.Report((0, $"Connecting to {modelId}/model.onnx..."));
-
-        using var modelResp = await http.GetAsync(modelUrl, HttpCompletionOption.ResponseHeadersRead);
-        if (!modelResp.IsSuccessStatusCode)
-        {
-            SafeDeleteDir(destDir);
-            throw new HttpRequestException(
-                $"HTTP {(int)modelResp.StatusCode} {modelResp.StatusCode} for {modelId}/model.onnx");
-        }
-
-        // Download model.onnx with progress (this is the big file)
-        await DownloadFileWithProgressAsync(http, modelResp, Path.Combine(destDir, "model.onnx"),
-            "model.onnx", progress);
-
-        // Download tokens.txt (required for MMS)
-        var tokensUrl = $"{baseUrl}/tokens.txt";
-        progress?.Report((100, "Downloading tokens.txt..."));
         try
         {
-            await DownloadFileAsync(http, tokensUrl, Path.Combine(destDir, "tokens.txt"));
+            progress?.Report((0, $"Connecting to {modelId}/model.onnx..."));
+            using var modelResp = await http.GetAsync($"{baseUrl}/model.onnx", HttpCompletionOption.ResponseHeadersRead);
+            if (!modelResp.IsSuccessStatusCode)
+            {
+                SafeDeleteDir(destDir);
+                throw new HttpRequestException(
+                    $"HTTP {(int)modelResp.StatusCode} {modelResp.StatusCode} for {modelId}/model.onnx");
+            }
+            await DownloadFileWithProgressAsync(http, modelResp, Path.Combine(destDir, "model.onnx.part"),
+                "model.onnx", progress);
+
+            progress?.Report((100, "Downloading tokens.txt..."));
+            try
+            {
+                await DownloadFileAsync(http, $"{baseUrl}/tokens.txt", tokensPart);
+            }
+            catch (Exception ex) when (tokensRequired)
+            {
+                throw new HttpRequestException(
+                    $"{modelId}: its tokens.txt did not download, and the model cannot read without it ({ex.Message})", ex);
+            }
+            catch
+            {
+                TryDelete(tokensPart);
+            }
+
+            progress?.Report((100, "Checking lexicon.txt..."));
+            try
+            {
+                await DownloadFileAsync(http, $"{baseUrl}/lexicon.txt", lexiconPart);
+            }
+            catch
+            {
+                TryDelete(lexiconPart);
+            }
+
+            // Everything is here: give the files their names, under the lock
+            // a scan takes too.
+            await ArchiveLock.WaitAsync();
+            try
+            {
+                foreach (var part in Directory.GetFiles(destDir, "*.part"))
+                    File.Move(part, part[..^".part".Length], overwrite: true);
+            }
+            finally
+            {
+                ArchiveLock.Release();
+            }
         }
         catch
         {
-            // tokens.txt might not exist for all models — non-fatal
-        }
-
-        // Try optional files: lexicon.txt
-        foreach (var optFile in new[] { "lexicon.txt" })
-        {
-            try
-            {
-                progress?.Report((100, $"Checking {optFile}..."));
-                await DownloadFileAsync(http, $"{baseUrl}/{optFile}", Path.Combine(destDir, optFile));
-            }
-            catch { /* optional */ }
+            // Nothing half-downloaded is left to be taken for a model.
+            foreach (var part in Directory.GetFiles(destDir, "*.part")) TryDelete(part);
+            throw;
         }
 
         progress?.Report((100, "Done"));

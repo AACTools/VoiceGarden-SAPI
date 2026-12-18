@@ -160,6 +160,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         // Check adapter installation status
         RefreshInstallStatus();
+
+        // Voices installed by an earlier release may be registered under the
+        // wrong language (Edge voices as en-US). Light to check; mends what it
+        // can when the app has the administrator, as it usually does.
+        _ = Task.Run(Services.VoicePromotionService.RepairPromotedCloudLanguages);
     }
 
     /// <summary>
@@ -226,6 +231,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
         var changed = value ? disabled.Remove(engineId) : disabled.Add(engineId);
         if (changed)
             RegistryService.SetString(DisabledLocalCatalogEngines, string.Join(",", disabled));
+    }
+
+    /// <summary>
+    /// Switch a runtime-catalogued engine on, so that the Voices tab lists a
+    /// voice the quick start installed from it.
+    /// </summary>
+    internal static void EnableLocalCatalogEngine(string engineId)
+    {
+        var disabled = DisabledLocalCatalogEngineIds();
+        if (disabled.Remove(engineId))
+            RegistryService.SetString(DisabledLocalCatalogEngines, string.Join(",", disabled));
+    }
+
+    /// <summary>
+    /// The quick start has closed: it may have installed a voice and changed
+    /// what is registered, so everything that was counted is counted again.
+    /// </summary>
+    internal void AfterQuickStart()
+    {
+        RefreshInstallStatus();
+        UpdateSherpaModelCount();
+        Voices.MarkStale();
+        Engines.RefreshKeyHints();
     }
 
     partial void OnEdgeEnabledChanged(bool value)
@@ -372,7 +400,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
         $"RustTtsWrapper: {typeof(RustTtsWrapper.TtsClient).Assembly.GetName().Version}\n" +
         "Engines: Azure, Edge, OpenAI, ElevenLabs, Google, Polly, Cartesia, Deepgram,\n" +
         "SherpaOnnx (offline), Watson, PlayHT, Wit.ai, Gemini, and more\n\n" +
-        "https://github.com/AACTools/VoiceGarden-SAPI";
+        "https://github.com/openassistive/VoiceGarden-SAPI";
 
     public ObservableCollection<CloudEngineSetting> CloudEngines { get; } = new();
 

@@ -144,7 +144,10 @@ public static class SapiLanguage
         localeName = EnUsLocale;
         langIdHex = EnUsLangId;
 
-        var raw = (language ?? "").Trim().Replace('_', '-');
+        // However the caller had the language spelled — a tag, an ISO code,
+        // an English name, or the speech runtime's "German (Germany) [de-DE]"
+        // — start from what names the language.
+        var raw = LanguageKey.Tag(language).ToLowerInvariant();
         if (raw.Length == 0) return false;
         var tag = raw.ToLowerInvariant();
 

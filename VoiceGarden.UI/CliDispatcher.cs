@@ -29,6 +29,7 @@ public static partial class CliDispatcher
                 "models" => RunModels(args),
                 "localengines" => RunLocalEngines(args),
                 "clones" => CliCloneCommands.RunAsync(args).GetAwaiter().GetResult(),
+                "quickstart" => CliQuickStartCommands.RunAsync(args).GetAwaiter().GetResult(),
                 "-h" or "--help" or "/?" => ShowHelp(),
                 _ => UnknownCommand(command)
             };
@@ -110,7 +111,8 @@ public static partial class CliDispatcher
         Console.WriteLine("    --engine <id> --key <key> [--region <r>]");
         Console.WriteLine();
         Console.WriteLine("  promote           Install a voice as HKLM SAPI token");
-        Console.WriteLine("    --engine <id> --voice <voice-id> --key <key> [--region <r>]");
+        Console.WriteLine("    --engine <id> --voice <voice-id> --key <key> [--region <r>] [--language <tag>]");
+        Console.WriteLine("    (without --language, a voice named for its locale, like de-DE-KatjaNeural, has that locale)");
         Console.WriteLine();
         Console.WriteLine("  promoted          List all promoted voices");
         Console.WriteLine("  unpromote         Remove a promoted voice");
@@ -121,6 +123,19 @@ public static partial class CliDispatcher
         Console.WriteLine("    download <id>   Download a model from the catalog");
         Console.WriteLine("    promote-all     Install all models to HKLM");
         Console.WriteLine("    rescan          Refresh installed model status");
+        Console.WriteLine();
+        Console.WriteLine("  localengines      Offline engines the speech runtime catalogues (Phonon)");
+        Console.WriteLine("    list            Show them and their models");
+        Console.WriteLine("    download <engine> [model]   Download the models, or one");
+        Console.WriteLine("    promote <engine> [model|voice]   Install one to SAPI; promote-all for every one");
+        Console.WriteLine();
+        Console.WriteLine("  clones            Voices cloned from a recording");
+        Console.WriteLine("    targets | list | create <name> <target> <recording.wav> [--transcript \"...\"] [--language en] [--install]");
+        Console.WriteLine("    install | uninstall | promote | unpromote | remove <name>");
+        Console.WriteLine();
+        Console.WriteLine("  quickstart        What the first-run setup offers, from the real catalogues; installs nothing");
+        Console.WriteLine("    [language]      a code or name (en, de, English): the voices offered for it");
+        Console.WriteLine("    [--offline]     as with \"only offline\" ticked");
         Console.WriteLine();
         Console.WriteLine("Run without arguments to launch the GUI.");
         Console.WriteLine();
@@ -230,10 +245,18 @@ public static partial class CliDispatcher
         }
         opts.TryGetValue("key", out var key);
         opts.TryGetValue("region", out var region);
+        // Which language to register the voice under. Without --language, a
+        // voice named for its locale has that one ("de-DE-KatjaNeural" is
+        // German); before, every voice installed from the command line was
+        // registered as en-US.
+        var language = opts.TryGetValue("language", out var stated) ? stated
+            : Services.VoicePromotionService.LocaleOfVoiceName(voice);
+        if (string.IsNullOrWhiteSpace(language)) language = null;
 
-        if (Services.VoicePromotionService.Promote(engine, voice, key ?? "", region))
+        if (Services.VoicePromotionService.Promote(engine, voice, key ?? "", region, language))
         {
-            Console.WriteLine($"Promoted {engine}/{voice} to HKLM");
+            var locale = Services.SapiLanguage.TryResolve(language, out var name, out _) ? name : Services.SapiLanguage.EnUsLocale;
+            Console.WriteLine($"Promoted {engine}/{voice} to HKLM as a {locale} voice");
             return 0;
         }
         Console.Error.WriteLine("Failed (admin required for HKLM)");

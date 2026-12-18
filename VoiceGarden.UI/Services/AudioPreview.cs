@@ -58,13 +58,37 @@ public static class AudioPreview
             return; // cannot even write the temp file — nothing to play
         }
 
+        PlayWaveFile(tempFile);
+    }
+
+    /// <summary>
+    /// Play a WAV file's bytes on a background thread: a clip of a voice, as
+    /// <see cref="PlayPcm"/> plays samples the computer has just made. The
+    /// temp file is deleted after playback. Fire-and-forget.
+    /// </summary>
+    public static void PlayWave(byte[] wav, string tempPrefix = "vg_clip_")
+    {
+        if (wav.Length < 44) return; // not even a WAV header
+        var tempFile = Path.Combine(Path.GetTempPath(), $"{tempPrefix}{Guid.NewGuid():N}.wav");
+        try
+        {
+            File.WriteAllBytes(tempFile, wav);
+        }
+        catch
+        {
+            return;
+        }
+
+        PlayWaveFile(tempFile);
+    }
+
+    private static void PlayWaveFile(string tempFile) =>
         _ = System.Threading.Tasks.Task.Run(() =>
         {
             try { using var player = new System.Media.SoundPlayer(tempFile); player.PlaySync(); }
             catch { }
             finally { try { File.Delete(tempFile); } catch { } }
         });
-    }
 
     /// <summary>
     /// Language-appropriate preview text for a SherpaOnnx model. MMS models
@@ -79,10 +103,11 @@ public static class AudioPreview
         if (id.Contains("eng") || id.StartsWith("piper-en") || id.StartsWith("kokoro-en"))
             return $"Hello, this is a {modelName} voice.";
 
-        // MMS models — extract the ISO 639-3 code and try a native greeting
+        // MMS models — extract the ISO 639-3 code and try a native greeting.
+        // (After the code there may be a script or a dialect: "mms_urd-script_arabic".)
         if (id.StartsWith("mms_"))
         {
-            var langCode = id.Substring(4); // e.g., "fas", "hyw", "ara"
+            var langCode = id.Substring(4).Split('-')[0]; // e.g., "fas", "hyw", "ara"
             return langCode switch
             {
                 "fas" => "سلام، این یک صدای فارسی است.",           // Persian
@@ -104,7 +129,10 @@ public static class AudioPreview
                 "por" => "Olá, este é um teste de voz.",             // Portuguese
                 "ita" => "Ciao, questo è un test vocale.",           // Italian
                 "guj" => "નમસ્તે, આ એક અવાજ ચકાસણી છે.",               // Gujarati
-                _ => $"[test] {langCode}", // Fallback — may produce no audio
+                // No line in this language. Text in its wrong script is skipped
+                // a character at a time, and the little that is left sounds
+                // like a broken voice.
+                _ => "",
             };
         }
 
