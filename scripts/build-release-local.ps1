@@ -332,6 +332,15 @@ foreach ($Platform in $Platforms) {
 Write-Host "  Utilities built successfully" -ForegroundColor Green
 Write-Host ""
 
+# Step 4.5: Synthesis pipeline tests (no engine, no SAPI; mirrors CI)
+Write-Host "[Step 4.5/8] Synthesis pipeline tests..." -ForegroundColor Cyan
+& pwsh -NoProfile -File (Join-Path $RepoRoot "scripts\test-synthesis-pipeline.ps1")
+if ($LASTEXITCODE -ne 0) {
+    throw "Synthesis pipeline tests failed"
+}
+Write-Host "  Passed" -ForegroundColor Green
+Write-Host ""
+
 # Step 5: Build main adapter per platform
 Write-Host "[Step 5/8] Building VoiceGardenSAPIAdapter per platform..." -ForegroundColor Cyan
 foreach ($Platform in $Platforms) {

@@ -157,6 +157,11 @@ jobs:
       working-directory: ${{github.workspace}}
       run: nuget restore VoiceGardenSAPIAdapter -SolutionDirectory .
 
+    - name: Synthesis pipeline tests
+      if: matrix.platform == 'x64'
+      shell: pwsh
+      run: .\scripts\test-synthesis-pipeline.ps1
+
     - name: Build C++ adapter DLL
       working-directory: ${{github.workspace}}
       run: msbuild /m /p:Configuration=${{env.BUILD_CONFIGURATION}} /p:Platform=${{matrix.platform}} /p:OutDir=${{github.workspace}}\out\ /p:RegisterOutput=false . /t:VoiceGardenSAPIAdapter
