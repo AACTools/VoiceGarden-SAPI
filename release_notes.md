@@ -26,7 +26,7 @@ Long text is spoken a sentence at a time, so it starts sooner, can be stopped at
 - The speed and pitch settings are still not passed on to offline voices
 
 ### Not in This Release
-- **Inline SSML sent after the `\uE000\uE001` prefix is read out in part by offline voices.** For a model with no SSML support of its own, the speech runtime passes the markup's attributes to it as text, so a Piper voice says "version one point zero, xmlns…" before the sentence (several seconds; 13 s on Kyutai Pocket-TTS). This is so on v0.7.1 too. It belongs in the runtime (AACTools/rust-tts-wrapper#201)
+- **Inline SSML sent after the `\uE000\uE001` prefix is read out in part by offline voices.** For a model with no SSML support of its own, the speech runtime passes the markup's attributes to it as text, so a Piper voice says "version one point zero, xmlns…" before the sentence (several seconds; 13 to 28 s on Kyutai Pocket-TTS over four runs). This is so on v0.7.1 too. It belongs in the runtime (AACTools/rust-tts-wrapper#201)
 - **A voice slower than real time still pauses between sentences.** On the test machine Kokoro makes about a second of speech in a second, and only just keeps up
 - Up to 15 seconds of a voice's audio is kept ready for the speaker, so up to that much of its work is thrown away when speech is stopped
 
