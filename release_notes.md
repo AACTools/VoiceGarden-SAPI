@@ -25,6 +25,9 @@ Long text is spoken a sentence at a time, so it starts sooner, can be stopped at
 - **The volume set in Windows or in an app now applies to VoiceGarden voices.** Before, it was read only on a path no voice uses. Checked through SAPI: at volume 0 a VoiceGarden voice produced full-volume audio; it now produces silence (Edge leaves a rounding residue 60 dB below full scale)
 - The speed and pitch settings are still not passed on to offline voices
 
+### Installer
+- **setup.exe asks for administrator once.** It asked twice: once for Windows Installer, and again at the end for the configuration app. setup.exe ran unelevated and elevated only the installer; it then started the app unelevated, and the app asks for administrator at its launch. setup.exe now asks once, at its start, and the installer and the app both inherit it. Declining is reported as before, and the prompt now names setup.exe
+
 ### Not in This Release
 - **Inline SSML sent after the `\uE000\uE001` prefix is read out in part by offline voices.** For a model with no SSML support of its own, the speech runtime passes the markup's attributes to it as text, so a Piper voice says "version one point zero, xmlns…" before the sentence (several seconds; 13 to 28 s on Kyutai Pocket-TTS over four runs). This is so on v0.7.1 too. It belongs in the runtime (AACTools/rust-tts-wrapper#201)
 - **A voice slower than real time still pauses between sentences.** On the test machine Kokoro makes about a second of speech in a second, and only just keeps up

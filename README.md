@@ -23,8 +23,8 @@ All engines support **word boundary events** for word highlighting in AAC softwa
 
 ### Install
 1. Download `setup.exe` from the [Releases][6] section.
-2. Run `setup.exe` — it installs the MSI and **auto-registers** the SAPI adapter.
-3. After installation, **VoiceGarden.UI.exe** launches automatically.
+2. Run `setup.exe` — one administrator prompt, at its start — it installs the MSI and **auto-registers** the SAPI adapter.
+3. After installation, **VoiceGarden.UI.exe** launches automatically, without asking again.
 4. Go to the **SherpaOnnx** tab to download offline models, or the **Engine Config** tab to enter cloud API keys.
 5. Click **Install to SAPI** to promote voices to the Windows registry.
 6. Restart your SAPI application (e.g., Grid 3) — the new voices appear in the voice list.
