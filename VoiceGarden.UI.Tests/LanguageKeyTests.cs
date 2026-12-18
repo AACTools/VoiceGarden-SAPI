@@ -81,4 +81,18 @@ public class LanguageKeyTests
         Assert.False(LanguageKey.EqualsKey("en", "de"));
         Assert.True(LanguageKey.EqualsKey(null, ""));
     }
+
+    [Theory]
+    [InlineData("German (Germany) [de-DE]", "de-DE")]
+    [InlineData("German (Germany) [de_DE]", "de-DE")]
+    [InlineData("de-DE", "de-DE")]
+    [InlineData("de_DE", "de-DE")]
+    [InlineData("German", "German")]
+    [InlineData("  en  ", "en")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    public void Tag_gives_the_tag_however_the_language_is_spelled(string? language, string expected)
+    {
+        Assert.Equal(expected, LanguageKey.Tag(language));
+    }
 }

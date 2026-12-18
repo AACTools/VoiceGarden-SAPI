@@ -38,4 +38,36 @@ public sealed class VoicePromotionServiceTests
 
         Assert.Equal(CanWriteTokenRoots(), removed);
     }
+
+    [Theory]
+    [InlineData("de-DE-KatjaNeural", "de-DE")]
+    [InlineData("en-GB-SoniaNeural", "en-GB")]
+    [InlineData("zh-CN-liaoning-XiaobeiNeural", "zh-CN")]
+    [InlineData("sr-Latn-RS-NicholasNeural", "sr-Latn-RS")]
+    [InlineData("fr-CA-AntoineNeural", "fr-CA")]
+    [InlineData("alloy", "")]
+    [InlineData("21m00Tcm4TlvDq8ikWAM", "")]
+    [InlineData("", "")]
+    [InlineData(null, "")]
+    public void AVoiceNamedForItsLocaleHasThatLocale(string? voiceId, string expected)
+    {
+        Assert.Equal(expected, VoicePromotionService.LocaleOfVoiceName(voiceId));
+    }
+
+    [Fact]
+    public void AVoiceIsRegisteredUnderTheLanguageTheRuntimeDescribes()
+    {
+        // Issue #20: the Voices tab passed the runtime's description of an Edge
+        // voice's language, and every such voice was registered as en-US.
+        var (locale, langId) = VoicePromotionService.ResolveLocale("German (Germany) [de-DE]");
+        Assert.Equal("de-DE", locale);
+        Assert.NotEqual(SapiLanguage.EnUsLangId, langId);
+
+        // And from the voice's name alone, as the command line now does.
+        var fromName = VoicePromotionService.ResolveLocale(VoicePromotionService.LocaleOfVoiceName("de-DE-KatjaNeural"));
+        Assert.Equal(("de-DE", langId), fromName);
+
+        // A voice of which nothing is known is still registered as en-US.
+        Assert.Equal((SapiLanguage.EnUsLocale, SapiLanguage.EnUsLangId), VoicePromotionService.ResolveLocale(null));
+    }
 }

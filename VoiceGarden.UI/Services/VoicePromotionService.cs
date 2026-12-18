@@ -117,10 +117,84 @@ public static class VoicePromotionService
         }
     }
 
-    private static (string locale, string langId) ResolveLocale(string? language) =>
+    internal static (string locale, string langId) ResolveLocale(string? language) =>
         SapiLanguage.TryResolve(language, out var locale, out var langId)
             ? (locale, langId)
             : (SapiLanguage.EnUsLocale, SapiLanguage.EnUsLangId);
+
+    /// <summary>
+    /// The locale a voice's name begins with, where it begins with one:
+    /// "de-DE-KatjaNeural" and "zh-CN-liaoning-XiaobeiNeural" are Microsoft's
+    /// way of naming a voice for its locale. Empty for any other name.
+    /// </summary>
+    public static string LocaleOfVoiceName(string? voiceId)
+    {
+        if (string.IsNullOrEmpty(voiceId)) return "";
+        var match = System.Text.RegularExpressions.Regex.Match(voiceId,
+            @"^(?<locale>[a-z]{2,3}(?:-[A-Za-z]{4})?-(?:[A-Z]{2}|\d{3}))(?:-|$)");
+        return match.Success ? match.Groups["locale"].Value : "";
+    }
+
+    /// <summary>
+    /// Voices installed before this release could be registered as en-US
+    /// whatever they spoke. The speech runtime describes a cloud voice's
+    /// language in words — "German (Germany) [de-DE]" — which could not be
+    /// read as a language, and the command line passed none at all. Each
+    /// installed cloud voice whose name begins with its locale, and whose
+    /// recorded language is not that, is promoted again, which rewrites its
+    /// tokens with the right one. Returns how many were.
+    /// </summary>
+    /// <remarks>
+    /// Writing HKLM needs the administrator. Without it the first rewrite is
+    /// refused, and the count of what was fixed before that is returned.
+    /// </remarks>
+    public static int RepairPromotedCloudLanguages()
+    {
+        var repaired = 0;
+        try
+        {
+            foreach (var voice in ListPromoted())
+            {
+                if (!voice.TokenName.StartsWith("Cloud-", StringComparison.OrdinalIgnoreCase)) continue;
+                if (IsAlias(voice.TokenName)) continue;   // written again with the voice it belongs to
+                var own = LocaleOfVoiceName(voice.VoiceId);
+                if (own.Length == 0 || !SapiLanguage.TryResolve(own, out _, out var langId)) continue;
+                if (!TryReadRecordedLanguage(voice.TokenName, out var recorded, out var gender, out var key, out var region)) continue;
+                if (string.Equals(recorded, langId, StringComparison.OrdinalIgnoreCase)) continue;
+
+                if (!Promote(voice.Engine.ToLowerInvariant(), voice.VoiceId, key, region, own, gender))
+                    break;
+                repaired++;
+            }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or InvalidOperationException)
+        {
+            // Not the administrator, or a token could not be rewritten: keep what was fixed.
+        }
+        return repaired;
+    }
+
+    private static bool IsAlias(string tokenName)
+    {
+        using var token = Registry.LocalMachine.OpenSubKey($@"{SapiTokensRoot}\{tokenName}");
+        return token?.GetValue(SapiLanguage.AliasMarkerValue) != null;
+    }
+
+    /// <summary>What an installed voice's tokens record: its language, gender, and credentials.</summary>
+    private static bool TryReadRecordedLanguage(string tokenName, out string language, out string gender, out string key, out string region)
+    {
+        language = gender = key = region = "";
+        using var token = Registry.LocalMachine.OpenSubKey($@"{SapiTokensRoot}\{tokenName}");
+        if (token == null) return false;
+        using var config = token.OpenSubKey("VoiceGardenConfig");
+        using var attributes = token.OpenSubKey("Attributes");
+        if (config == null || attributes == null) return false;
+        language = attributes.GetValue("Language") as string ?? "";
+        gender = attributes.GetValue("Gender") as string ?? "";
+        key = config.GetValue("Key") as string ?? "";
+        region = config.GetValue("Region") as string ?? "";
+        return true;
+    }
 
     private static void WriteCloudToken(string tokensRoot, string tokenName, string engine, string voiceId,
         string key, string? region, string locale, string langId, string genderValue, string? aliasMarker)

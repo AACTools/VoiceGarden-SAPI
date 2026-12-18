@@ -581,7 +581,12 @@ public partial class VoicesViewModel : ObservableObject
             var languages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var v in voices)
             {
-                var lang = string.IsNullOrEmpty(v.Language) ? "en-US" : v.Language;
+                // The voice's language as a tag ("de-DE"). The runtime may
+                // describe it in words, with the tag in brackets; the tag is
+                // what names the language for SAPI — an app asks for a voice
+                // by it, and xml:lang in SSML uses it.
+                var lang = LanguageKey.Tag(v.Language);
+                if (lang.Length == 0) lang = "en-US";
                 languages.Add(lang);
                 AllVoices.Add(new VoiceEntry
                 {

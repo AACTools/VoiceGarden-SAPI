@@ -44,6 +44,21 @@ public static class LanguageKey
         s.Length == length && s.All(char.IsAsciiLetter);
 
     /// <summary>
+    /// The language tag from however a catalogue spells a language: the tag
+    /// in brackets where there is one — "German (Germany) [de-DE]", as the
+    /// speech runtime describes a cloud voice's language, gives "de-DE" — and
+    /// otherwise the text itself, with hyphens for underscores. Empty for
+    /// nothing.
+    /// </summary>
+    public static string Tag(string? language)
+    {
+        if (string.IsNullOrWhiteSpace(language)) return "";
+        var s = language.Trim().Replace('_', '-');
+        var brackets = System.Text.RegularExpressions.Regex.Match(s, @"\[([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)+)\]\s*$");
+        return brackets.Success ? brackets.Groups[1].Value : s;
+    }
+
+    /// <summary>
     /// "en", "eng", "en-US", "de-DE", "zh-Hans-CN" each give their two-letter
     /// code; so does what the speech runtime writes for a cloud voice,
     /// "Afrikaans (South Africa) [af-ZA]". Null for what is no language at all.
@@ -51,17 +66,9 @@ public static class LanguageKey
     public static string? TwoLetter(string? codeOrTag)
     {
         if (string.IsNullOrWhiteSpace(codeOrTag)) return null;
-        var s = codeOrTag.Trim();
+        var s = Tag(codeOrTag);
         if (IsLetters(s, 2)) return s.ToLowerInvariant();
         if (s.Length == 3) return IsLetters(s, 3) ? ThreeToTwo.GetValueOrDefault(s) : null;
-
-        // A tag in brackets, at the end of a description of the language.
-        var bracketed = System.Text.RegularExpressions.Regex.Match(s, @"\[([A-Za-z]{2,3}(?:-[A-Za-z0-9]+)+)\]\s*$");
-        if (bracketed.Success)
-        {
-            var fromBracket = TwoLetter(bracketed.Groups[1].Value);
-            if (fromBracket != null) return fromBracket;
-        }
 
         // A tag: "en-GB", "zh-Hans", "sr-Latn-RS". The longest form that names
         // a culture decides; "zh-Hans-CN" may only be known as "zh-Hans".

@@ -1,6 +1,6 @@
 # VoiceGarden-SAPI
 
-> Forked from [NaturalVoiceSAPIAdapter](https://github.com/gexgd0419/NaturalVoiceSAPIAdapter). Developed at [AACTools/VoiceGarden-SAPI](https://github.com/AACTools/VoiceGarden-SAPI).
+> Forked from [NaturalVoiceSAPIAdapter](https://github.com/gexgd0419/NaturalVoiceSAPIAdapter). Developed at [openassistive/VoiceGarden-SAPI](https://github.com/openassistive/VoiceGarden-SAPI).
 
 A [SAPI 5 text-to-speech engine][1] that connects **26 TTS engines** to any Windows application that supports SAPI voices — including Grid 3, Mind Express, Balabolka, Clicker, and any software using `System.Speech`.
 
@@ -192,6 +192,8 @@ See `docs/troubleshooting-grid3-voice-activation.md` for detailed Grid 3 trouble
 
 ### Edge browser voices
 Free, credential-free voices from Microsoft Edge's Read Aloud feature. Enable in Advanced settings → "Enable Edge browser voices". The Rust engine computes the Sec-MS-GEC token automatically.
+
+Each Edge voice is installed under its own language: `de-DE-KatjaNeural` is a German (Germany) voice, which an app asks for by `xml:lang="de-DE"`. Earlier releases installed every Edge voice as English (US), and so did `voicegarden promote` for every voice; the app corrects those the next time it starts ([#20](https://github.com/openassistive/VoiceGarden-SAPI/issues/20)).
 
 ### Other engines (OpenAI, Google, ElevenLabs, etc.)
 Each cloud engine needs its API key set in the Engine Config tab. Search voices by language name (e.g., "arabic", "gujarati") or voice ID.

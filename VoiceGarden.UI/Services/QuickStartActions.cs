@@ -186,14 +186,10 @@ public sealed class QuickStartActions : IQuickStartActions
     // tag on its own as well. The tag is what is wanted.
     private static string EdgeLocale(RustTtsWrapper.TtsVoice voice)
     {
-        var code = voice.Languages?.FirstOrDefault()?.Bcp47;
-        if (string.IsNullOrWhiteSpace(code)) code = voice.DefaultLanguage;
-        if (string.IsNullOrWhiteSpace(code))
-        {
-            var brackets = System.Text.RegularExpressions.Regex.Match(voice.Language ?? "", @"\[([A-Za-z]+(?:-[A-Za-z0-9]+)+)\]");
-            code = brackets.Success ? brackets.Groups[1].Value : voice.Language;
-        }
-        return string.IsNullOrWhiteSpace(code) ? "en-US" : code;
+        var code = LanguageKey.Tag(voice.Languages?.FirstOrDefault()?.Bcp47);
+        if (code.Length == 0) code = LanguageKey.Tag(voice.DefaultLanguage);
+        if (code.Length == 0) code = LanguageKey.Tag(voice.Language);
+        return code.Length > 0 ? code : "en-US";
     }
 
     // "en-GB-SoniaNeural" is the voice "Sonia".

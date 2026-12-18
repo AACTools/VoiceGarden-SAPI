@@ -41,6 +41,11 @@ Long text is spoken a sentence at a time, so it starts sooner, can be stopped at
 ### Installer
 - **setup.exe asks for administrator once.** It asked twice: once for Windows Installer, and again at the end for the configuration app. setup.exe ran unelevated and elevated only the installer; it then started the app unelevated, and the app asks for administrator at its launch. setup.exe now asks once, at its start, and the installer and the app both inherit it. Declining is reported as before, and the prompt now names setup.exe
 
+### Fixes
+- **Edge voices are installed under their own language** ([#20](https://github.com/openassistive/VoiceGarden-SAPI/issues/20)). A German Edge voice was registered as an English (US) one, so an app looking for a German voice did not find it, and `xml:lang="de-DE"` in SSML switched to another voice. The speech runtime describes a cloud voice's language in words, with the tag in brackets — "German (Germany) [de-DE]" — and that could not be read as a language. Voices installed from the command line had the same fault, there because no language was passed at all. Both give the voice's own language now, and `voicegarden promote` takes `--language`. Voices that an earlier release installed the wrong way are corrected the next time the app starts
+- **Edge voices no longer fail with "403 Forbidden" on every synthesis** ([#20](https://github.com/openassistive/VoiceGarden-SAPI/issues/20)). Microsoft changed what its Edge service accepts. v0.6.0 dates from August and carries a speech runtime from before that was answered, in the runtime's 1.16.3 on 23 November; this release carries 1.21.4. Seen working here on Windows 11: the Windows 10 machine that reported it has not been tried
+- When an online voice cannot speak, the call still ends without an error and with no sound. The reason is in the log (`%LOCALAPPDATA%\VoiceGardenSAPIAdapter\log.txt`)
+
 ### Not in This Release
 - **Inline SSML sent after the `\uE000\uE001` prefix is read out in part by offline voices.** For a model with no SSML support of its own, the speech runtime passes the markup's attributes to it as text, so a Piper voice says "version one point zero, xmlns…" before the sentence (several seconds; 13 to 28 s on Kyutai Pocket-TTS over four runs). This is so on v0.7.1 too. It belongs in the runtime (AACTools/rust-tts-wrapper#201)
 - **A voice slower than real time still pauses between sentences.** On the test machine Kokoro makes about a second of speech in a second, and only just keeps up
@@ -229,7 +234,7 @@ The complete UX overhaul: a new 3-tab guided flow, real-language SAPI tokens wit
 - Removed deprecated `Avalonia.Diagnostics` package
 
 ### CI Fixes
-- **Stable download URL** — `https://github.com/AACTools/VoiceGarden-SAPI/releases/latest/download/VoiceGarden-release-layout.zip`
+- **Stable download URL** — `https://github.com/openassistive/VoiceGarden-SAPI/releases/latest/download/VoiceGarden-release-layout.zip`
 
 ---
 
