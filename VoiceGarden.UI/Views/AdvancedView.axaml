@@ -11,6 +11,17 @@
             <TextBlock Text="{lang:Localize Advanced}" Classes="PageTitle" Margin="0,0,0,10"/>
             <TextBlock Text="{lang:Localize AdvancedIntro}" Classes="Hint" Margin="0,0,0,14"/>
 
+            <!-- Set up a voice: the quick start, again -->
+            <Border Classes="Card">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="{lang:Localize QuickStartRunAgainTitle}" Classes="CardHeader"/>
+                    <TextBlock Text="{lang:Localize QuickStartRunAgainHint}" Classes="Hint"/>
+                    <Button Content="{lang:Localize QuickStartRunAgain}" Classes="Primary" HorizontalAlignment="Left"
+                            Click="OnRunQuickStartClick"
+                            AutomationProperties.Name="{lang:Localize QuickStartRunAgain}"/>
+                </StackPanel>
+            </Border>
+
             <!-- Adapter installation -->
             <Border Classes="Card">
                 <StackPanel Spacing="12">

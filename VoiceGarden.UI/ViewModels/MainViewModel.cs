@@ -228,6 +228,29 @@ public partial class MainViewModel : ObservableObject, IDisposable
             RegistryService.SetString(DisabledLocalCatalogEngines, string.Join(",", disabled));
     }
 
+    /// <summary>
+    /// Switch a runtime-catalogued engine on, so that the Voices tab lists a
+    /// voice the quick start installed from it.
+    /// </summary>
+    internal static void EnableLocalCatalogEngine(string engineId)
+    {
+        var disabled = DisabledLocalCatalogEngineIds();
+        if (disabled.Remove(engineId))
+            RegistryService.SetString(DisabledLocalCatalogEngines, string.Join(",", disabled));
+    }
+
+    /// <summary>
+    /// The quick start has closed: it may have installed a voice and changed
+    /// what is registered, so everything that was counted is counted again.
+    /// </summary>
+    internal void AfterQuickStart()
+    {
+        RefreshInstallStatus();
+        UpdateSherpaModelCount();
+        Voices.MarkStale();
+        Engines.RefreshKeyHints();
+    }
+
     partial void OnEdgeEnabledChanged(bool value)
     {
         RegistryService.SetFlag("NoEdgeVoices", !value);

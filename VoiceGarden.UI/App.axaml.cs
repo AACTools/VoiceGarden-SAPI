@@ -13,8 +13,10 @@ public partial class App : Application
     /// Bump this when onboarding content changes to force all users to see it again.
     /// Also used to detect fresh installs (stored version = 0).
     /// v2: walkthrough rewritten for the 3-tab Engines/Credentials/Voices flow.
+    /// v3: the quick start, which installs a voice. On an upgrade it is shown
+    ///     only to those who have no VoiceGarden voice installed yet.
     /// </summary>
-    private const int CurrentOnboardingVersion = 2;
+    private const int CurrentOnboardingVersion = 3;
 
     public override void Initialize()
     {
@@ -25,25 +27,28 @@ public partial class App : Application
     {
         if (ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
         {
+            var main = new ViewModels.MainViewModel();
             var mainWindow = new MainWindow
             {
-                DataContext = new ViewModels.MainViewModel(),
+                DataContext = main,
             };
             desktop.MainWindow = mainWindow;
             mainWindow.Show();
 
-            if (ShouldShowOnboarding())
+            if (ShouldShowQuickStart())
             {
                 MarkOnboardingShown();
-                var onboarding = new OnboardingWindow();
-                onboarding.ShowDialog(mainWindow);
-                onboarding.Closed += (_, _) =>
+                var quickStart = new QuickStartWindow(main);
+                quickStart.ShowDialog(mainWindow);
+                quickStart.Closed += (_, _) =>
                 {
-                    if (onboarding.AnalyticsOptIn)
+                    if (quickStart.ShareUsageData)
                     {
                         AnalyticsService.IsEnabled = true;
                         AnalyticsService.Track("analytics_opted_in");
                     }
+                    // It may have installed a voice: everything counted is counted again.
+                    main.AfterQuickStart();
                 };
             }
         }
@@ -52,12 +57,15 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Show onboarding if:
-    /// - Never seen before (OnboardingVersion missing = 0), OR
-    /// - Onboarding version was bumped (stored &lt; current), OR
+    /// Show the quick start if:
+    /// - Never seen before (OnboardingVersion missing = 0): a fresh install, OR
+    /// - An earlier version was seen, and no VoiceGarden voice is installed
+    ///   yet: someone who never got as far as a voice, OR
     /// - Analytics consent was never answered (PromptShown missing)
+    /// Those who have a voice, and saw the earlier walkthrough, go straight to
+    /// the app; the Advanced tab runs the quick start again.
     /// </summary>
-    private static bool ShouldShowOnboarding()
+    private static bool ShouldShowQuickStart()
     {
         try
         {
@@ -65,9 +73,20 @@ public partial class App : Application
             if (key == null) return true;
 
             var storedVersion = (int)(key.GetValue("OnboardingVersion") ?? 0);
-            var promptShown = key.GetValue("AnalyticsPromptShown");
+            if (storedVersion == 0) return true;
+            if (storedVersion < CurrentOnboardingVersion)
+            {
+                try
+                {
+                    return VoicePromotionService.ListPromoted().Count == 0;
+                }
+                catch
+                {
+                    return true;
+                }
+            }
 
-            return storedVersion < CurrentOnboardingVersion || promptShown == null;
+            return key.GetValue("AnalyticsPromptShown") == null;
         }
         catch
         {

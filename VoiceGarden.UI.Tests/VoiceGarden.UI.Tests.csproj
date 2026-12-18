@@ -15,6 +15,8 @@
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <PackageReference Include="RustTtsWrapper.Bindings" Version="1.21.4" />
+    <!-- The quick start's view model is a CommunityToolkit.Mvvm class; its source generators run here too. -->
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
   </ItemGroup>
 
   <!--
@@ -41,6 +43,10 @@
     <Compile Include="..\VoiceGarden.UI\Services\VoiceCloneService.cs" Link="Services\VoiceCloneService.cs" />
     <!-- What an installed offline voice records (pure); the registry writers live in SherpaModelService. -->
     <Compile Include="..\VoiceGarden.UI\Services\SherpaTokenValues.cs" Link="Services\SherpaTokenValues.cs" />
+    <!-- The quick start: one key for a language, the rules for what to offer, and the flow itself. The work behind the flow (QuickStartActions) touches the catalogues, the registry and SAPI, and stays out. -->
+    <Compile Include="..\VoiceGarden.UI\Services\LanguageKey.cs" Link="Services\LanguageKey.cs" />
+    <Compile Include="..\VoiceGarden.UI\Services\QuickStartCatalog.cs" Link="Services\QuickStartCatalog.cs" />
+    <Compile Include="..\VoiceGarden.UI\ViewModels\QuickStartViewModel.cs" Link="ViewModels\QuickStartViewModel.cs" />
   </ItemGroup>
 
 </Project>

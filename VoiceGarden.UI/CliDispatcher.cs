@@ -29,6 +29,7 @@ public static partial class CliDispatcher
                 "models" => RunModels(args),
                 "localengines" => RunLocalEngines(args),
                 "clones" => CliCloneCommands.RunAsync(args).GetAwaiter().GetResult(),
+                "quickstart" => CliQuickStartCommands.RunAsync(args).GetAwaiter().GetResult(),
                 "-h" or "--help" or "/?" => ShowHelp(),
                 _ => UnknownCommand(command)
             };
@@ -121,6 +122,19 @@ public static partial class CliDispatcher
         Console.WriteLine("    download <id>   Download a model from the catalog");
         Console.WriteLine("    promote-all     Install all models to HKLM");
         Console.WriteLine("    rescan          Refresh installed model status");
+        Console.WriteLine();
+        Console.WriteLine("  localengines      Offline engines the speech runtime catalogues (Phonon)");
+        Console.WriteLine("    list            Show them and their models");
+        Console.WriteLine("    download <engine> [model]   Download the models, or one");
+        Console.WriteLine("    promote <engine> [model|voice]   Install one to SAPI; promote-all for every one");
+        Console.WriteLine();
+        Console.WriteLine("  clones            Voices cloned from a recording");
+        Console.WriteLine("    targets | list | create <name> <target> <recording.wav> [--transcript \"...\"] [--language en] [--install]");
+        Console.WriteLine("    install | uninstall | promote | unpromote | remove <name>");
+        Console.WriteLine();
+        Console.WriteLine("  quickstart        What the first-run setup offers, from the real catalogues; installs nothing");
+        Console.WriteLine("    [language]      a code or name (en, de, English): the voices offered for it");
+        Console.WriteLine("    [--offline]     as with \"only offline\" ticked");
         Console.WriteLine();
         Console.WriteLine("Run without arguments to launch the GUI.");
         Console.WriteLine();

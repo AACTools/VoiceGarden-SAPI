@@ -2,7 +2,20 @@
 
 ## What's New in v0.9.0
 
-Long text is spoken a sentence at a time, so it starts sooner, can be stopped at once and no longer cuts off; word events are placed where the words are spoken; and the volume setting works. No change to the speech runtime (rust-tts-wrapper 1.21.4). It contains everything in v0.8.0 as well, so Phonon is in it.
+Long text is spoken a sentence at a time, so it starts sooner, can be stopped at once and no longer cuts off; word events are placed where the words are spoken; the volume setting works; and a quick start installs a first voice for you. No change to the speech runtime (rust-tts-wrapper 1.21.4). It contains everything in v0.8.0 as well, so Phonon is in it.
+
+### Quick Start
+- **The first run installs a voice for you.** The app opens on three pages: which language, which voice, install. The old first-run window only described what to do; it is gone
+- **Languages are listed in their own words, with what there is for each**: how many voices work offline, whether free online ones exist, and — where it is known without a key — which services that need one cover the language. A box narrows the list as you type; a tick leaves only languages with offline voices
+- **A language gets a shortlist, not the catalogue**: the best small offline voice and a second different one, one more worth knowing (the speech runtime's own small model, or a better-sounding larger one), and up to three free online voices. Your own variety of a language comes first, then the language's own region. Some 1,800 offline models and over 300 online ones are behind three to six choices. The rest stay in the main app
+- **One button downloads the voice if it has to, installs it to SAPI, and registers the adapter** if it is not registered — a voice does nothing until it is. The last page says which voice to pick in the speech app, and to reopen the app if it was open
+- **The usage-data choice is a box on that last page, unticked by default**, with what it shares beside it; the separate consent page is gone
+- **Advanced tab → Set up a voice** runs it again at any time
+- On the command line, `voicegarden quickstart` lists the languages as the quick start sees them, and `voicegarden quickstart <language>` the voices it would offer. It installs nothing
+- The quick start offers offline voices and Microsoft's Edge voices (online, free, no key). Services that need a key stay in the main app, and the language list says so
+- New text is English in this release; the other languages fall back to it
+- **Offline voices cannot be heard before their model is on the computer**, so "Hear it" is available for an offline voice once it is installed, or if it was chosen before. Online voices can be heard at once
+- **The catalogue does not say whether an offline voice is a woman or a man**, so the quick start does not say either: it offers two voices, and lets you listen once one is installed. Online voices do say, and the list shows it
 
 ### Long Text, a Sentence at a Time
 - **The adapter now makes a sentence at a time, on a thread of its own**, and hands each one to SAPI while it makes the next. Before, it made the whole utterance before SAPI heard any of it. SAPI keeps half a second of audio in front of the speaker, so an engine that wrote to SAPI as it went could never work ahead
