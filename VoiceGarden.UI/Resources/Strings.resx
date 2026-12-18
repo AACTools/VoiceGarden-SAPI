@@ -885,4 +885,5 @@
   <data name="UnverifiedVoice" xml:space="preserve"><value>Unverified</value></data>
   <data name="UnverifiedVoiceToolTip" xml:space="preserve"><value>The speech runtime has not checked this model. It may not sound right: try it and see.</value></data>
   <data name="PreviewNoSample" xml:space="preserve"><value>There is no sample line in this language to play. Hear the voice in your speech app.</value></data>
+  <data name="QuickStartKeyNoteMore" xml:space="preserve"><value>Also {0} and {1} more, with a key</value></data>
 </root>

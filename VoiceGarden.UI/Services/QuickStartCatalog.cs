@@ -134,7 +134,7 @@ public static class QuickStartCatalog
         foreach (var (engine, keys) in keyedEngineLanguages)
         {
             // However the service spells its languages, they are one language here.
-            foreach (var key in keys.Select(LanguageKey.TwoLetter).Where(key => key != null).Select(key => key!))
+            foreach (var key in keys.Select(LanguageKey.Of).Where(key => key != null).Select(key => key!))
             {
                 if (!keyed.TryGetValue(key, out var list))
                     keyed[key] = list = new List<string>();
@@ -165,16 +165,19 @@ public static class QuickStartCatalog
             .ToList();
     }
 
-    // A language the platform knows is named in its own words; one only a
-    // catalogue knows, as the catalogue names it — in English, and by its
-    // three-letter code where not even that.
+    // A language the platform knows by a two-letter code is named in its own
+    // words. One only a catalogue knows, as the catalogue names it. One that
+    // leaves no more than a three-letter code — Cantonese, to a service that
+    // writes it "yue-CN" — is named by the platform where it can.
     private static (string Native, string English) Names(string key, string? catalogName)
     {
-        if (LanguageKey.IsKnown(key)) return (LanguageKey.NativeName(key), LanguageKey.EnglishName(key));
+        if (key.Length == 2 && LanguageKey.IsKnown(key)) return (LanguageKey.NativeName(key), LanguageKey.EnglishName(key));
         var named = catalogName is { Length: > 0 } && !string.Equals(catalogName.Trim(), "Unknown", StringComparison.OrdinalIgnoreCase)
             ? catalogName.Trim()
-            : key.ToUpperInvariant();
-        return (named, named);
+            : "";
+        if (named.Length > 0) return (named, named);
+        if (LanguageKey.IsKnown(key)) return (LanguageKey.NativeName(key), LanguageKey.EnglishName(key));
+        return (key.ToUpperInvariant(), key.ToUpperInvariant());
     }
 
     /// <summary>

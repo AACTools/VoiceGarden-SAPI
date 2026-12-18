@@ -26,7 +26,7 @@ All engines support **word boundary events** for word highlighting in AAC softwa
 2. Run `setup.exe` — one administrator prompt, at its start — it installs the MSI and **auto-registers** the SAPI adapter.
 3. After installation, **VoiceGarden.UI.exe** launches automatically, without asking again, and opens its **quick start**.
 4. In the quick start, choose your language and a voice, then click **Install this voice**. Voices marked *Offline* need no account, no key and — once downloaded — no internet; voices marked *Online* are Microsoft's Edge voices, free and without a key. VoiceGarden downloads the voice if it has to, installs it to SAPI, and makes sure the adapter is registered. The last page says which voice to pick in your speech app.
-5. For more voices, and for services that need a key (Azure, OpenAI, Google…), use the main app: **Engines** → **Credentials** → **Voices**. To run the quick start again, **Advanced** → **Set up a voice**.
+5. For more voices, and for services that need a key (Azure, OpenAI, Google…), use the main app: **Engines** → **Credentials** → **Voices**. To run the quick start again, **Advanced** → **Set up a voice**. Where it is known, the quick start's language list says which of those services have a voice for a language.
 6. Restart your SAPI application (e.g., Grid 3) — the new voices appear in the voice list.
 
 ### Command line
@@ -144,6 +144,7 @@ The transcript can be filled in automatically (Windows speech recognition) and e
 | `VoiceGarden.UI/` | Avalonia UI app — quick start, configuration, model management, voice preview, analytics |
 | `VoiceGarden.UI/Services/PiperSidecarGenerator.cs` | Generates piper `*.onnx.json` sidecars for sherpa-layout voices (piper config format; dormant-ready for engines that consume them) |
 | `VoiceGarden.UI/Services/LanguageKey.cs`, `QuickStartCatalog.cs` | The quick start's rules, as plain functions: one key for a language however a catalogue spells it; which languages there are; the shortlist of voices for one of them |
+| `VoiceGarden.UI/Services/KeyedLanguages.cs`, `KeyedLanguagesTable.g.cs`, `scripts/build-keyed-languages.ps1` | Which languages the services that need a key cover: what the speech runtime lists without one, and a table the script writes from the [TTS Voice Catalog dataset](https://github.com/willwade/TTS-Dataset)'s catalogs. The table is a committed snapshot, so builds do not need the dataset |
 | `VoiceGarden.UI/ViewModels/QuickStartViewModel.cs`, `VoiceGarden.UI/QuickStartWindow.axaml` | The quick start itself: choose a language, choose a voice, have it installed. The work behind it is in `Services/QuickStartActions.cs` |
 | `VoiceGarden.UI/Services/VoiceCloneService.cs` | Voice cloning: clone store, reference normalisation (24 kHz mono), `Clone-<name>` SAPI token mapping |
 | `VoiceGarden.UI.Tests/` | xunit tests: sidecar generator, local engines, voice cloning, the quick start's rules and flow |

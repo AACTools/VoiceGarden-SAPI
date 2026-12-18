@@ -340,9 +340,14 @@ public partial class QuickStartViewModel : ObservableObject
             {
                 Language = language,
                 Availability = string.Join(" · ", parts),
-                KeyNote = language.KeyedEngines.Count > 0
-                    ? T("QuickStartKeyNote", string.Join(", ", language.KeyedEngines))
-                    : "",
+                // Three services are named and the rest counted: for a language
+                // every service has, the row is not the place to list them all.
+                KeyNote = language.KeyedEngines.Count switch
+                {
+                    0 => "",
+                    > 3 => T("QuickStartKeyNoteMore", string.Join(", ", language.KeyedEngines.Take(3)), language.KeyedEngines.Count - 3),
+                    _ => T("QuickStartKeyNote", string.Join(", ", language.KeyedEngines)),
+                },
             });
         }
 

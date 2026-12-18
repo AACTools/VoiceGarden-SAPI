@@ -46,6 +46,9 @@
     <!-- The quick start: one key for a language, the rules for what to offer, and the flow itself. The work behind the flow (QuickStartActions) touches the catalogues, the registry and SAPI, and stays out. -->
     <Compile Include="..\VoiceGarden.UI\Services\LanguageKey.cs" Link="Services\LanguageKey.cs" />
     <Compile Include="..\VoiceGarden.UI\Services\QuickStartCatalog.cs" Link="Services\QuickStartCatalog.cs" />
+    <!-- Which languages the keyed services list: the runtime's and the dataset's, over the generated table. -->
+    <Compile Include="..\VoiceGarden.UI\Services\KeyedLanguages.cs" Link="Services\KeyedLanguages.cs" />
+    <Compile Include="..\VoiceGarden.UI\Services\KeyedLanguagesTable.g.cs" Link="Services\KeyedLanguagesTable.g.cs" />
     <Compile Include="..\VoiceGarden.UI\ViewModels\QuickStartViewModel.cs" Link="ViewModels\QuickStartViewModel.cs" />
   </ItemGroup>
 

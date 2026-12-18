@@ -78,17 +78,13 @@ public sealed class QuickStartActions : IQuickStartActions
         }
 
         // Cloud services that need a key. Which languages they list is known
-        // only where no key is needed to know it: a list the runtime keeps, or
-        // voices fetched on this computer with a key that is stored.
+        // where no key is needed to know it: a list the runtime keeps, and —
+        // for Azure, ElevenLabs and the others — a catalog the TTS Voice
+        // Catalog dataset collected with a key, baked into the app.
         var keyed = new Dictionary<string, IReadOnlyList<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var engine in _engines.AllEngines.Where(engine => engine.Kind == EngineKind.CloudCreds))
         {
-            var keys = engine.Languages
-                .Select(LanguageKey.FromCodeOrName)
-                .Where(key => key != null)
-                .Select(key => key!)
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            var keys = KeyedLanguages.For(engine.Id, engine.Languages);
             if (keys.Count > 0)
                 keyed[engine.DisplayName] = keys;
         }

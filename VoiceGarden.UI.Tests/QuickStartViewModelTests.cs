@@ -152,6 +152,33 @@ public class QuickStartViewModelTests
         Assert.True(vm.InstallCommand.CanExecute(null));
     }
 
+    [Fact]
+    public async Task A_language_every_service_has_names_three_and_counts_the_rest()
+    {
+        var five = new QuickStartSources(Array.Empty<OfflineVoice>(), Array.Empty<OnlineVoice>(),
+            new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["Azure"] = new[] { "en" }, ["OpenAI"] = new[] { "en" }, ["ElevenLabs"] = new[] { "en" },
+                ["AWS Polly"] = new[] { "en" }, ["Mistral"] = new[] { "en" },
+            },
+            PreferredLocale: "en-US");
+        var vm = Make(new FakeActions { Sources = five });
+        await vm.StartAsync();
+        Assert.Equal("QuickStartKeyNoteMore|Azure, OpenAI, ElevenLabs,2", Assert.Single(vm.Languages).KeyNote);
+
+        // Up to three are all named.
+        var three = five with
+        {
+            KeyedEngineLanguages = new Dictionary<string, IReadOnlyList<string>>
+            {
+                ["Azure"] = new[] { "en" }, ["OpenAI"] = new[] { "en" }, ["ElevenLabs"] = new[] { "en" },
+            },
+        };
+        vm = Make(new FakeActions { Sources = three });
+        await vm.StartAsync();
+        Assert.Equal("QuickStartKeyNote|Azure, OpenAI, ElevenLabs", Assert.Single(vm.Languages).KeyNote);
+    }
+
     private static async Task<QuickStartViewModel> OnTheVoicePageForEnglishAsync(FakeActions actions)
     {
         var vm = Make(actions);

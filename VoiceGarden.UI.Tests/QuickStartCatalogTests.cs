@@ -451,6 +451,20 @@ public class QuickStartCatalogTests
     }
 
     [Fact]
+    public void A_language_left_with_only_a_code_is_named_by_the_platform_where_it_can()
+    {
+        // "yue-CN" is how a service writes Cantonese; nothing else here names it.
+        var languages = QuickStartCatalog.Languages(
+            Array.Empty<OfflineVoice>(), Array.Empty<OnlineVoice>(),
+            new Dictionary<string, IReadOnlyList<string>> { ["Azure"] = new[] { "yue-CN" } }, offlineOnly: false);
+
+        var cantonese = Assert.Single(languages);
+        Assert.Equal("yue", cantonese.Key);
+        Assert.NotEqual("YUE", cantonese.NativeName);
+        Assert.Equal(cantonese.EnglishName, cantonese.NativeName);
+    }
+
+    [Fact]
     public void Spelling_the_language_another_way_still_finds_its_voices()
     {
         var offline = new[] { Piper("piper-de_DE-thorsten-medium-int8", "de", "Male") };

@@ -105,19 +105,28 @@ public static class LanguageKey
     {
         var two = TwoLetter(code);
         if (two != null) return two;
-        var s = (code ?? "").Trim().ToLowerInvariant();
+        // A code as it stands, or the primary subtag of a tag the platform
+        // does not know: "yue-CN" is Cantonese, yue.
+        var s = Tag(code).Split('-')[0].ToLowerInvariant();
         return IsLetters(s, 3) ? s : null;
     }
 
     /// <summary>
-    /// Whether the platform knows a language by this key, and so can name it
-    /// in its own words. False for a three-letter key.
+    /// Whether the platform can name a language: true for a two-letter code
+    /// it has a culture for; for a three-letter code only where that gives a
+    /// name, and not the code back again.
     /// </summary>
     public static bool IsKnown(string? key)
     {
-        if (key == null || !IsLetters(key, 2)) return false;
-        try { CultureInfo.GetCultureInfo(key); return true; }
-        catch (CultureNotFoundException) { return false; }
+        if (key == null || !(IsLetters(key, 2) || IsLetters(key, 3))) return false;
+        try
+        {
+            return !string.Equals(CultureInfo.GetCultureInfo(key).EnglishName.Trim(), key, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (CultureNotFoundException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Whether two keys name the same language, whatever their case; no key equals an empty one.</summary>
