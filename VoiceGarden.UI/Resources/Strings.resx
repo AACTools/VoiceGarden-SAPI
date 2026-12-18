@@ -896,4 +896,5 @@
   <data name="QuickStartShowingAllVoices" xml:space="preserve"><value>All {0} offline voices for {1}, the suggested ones first.</value></data>
   <data name="QuickStartShowingFewVoices" xml:space="preserve"><value>The {0} offline voices for {1}.</value></data>
   <data name="QuickStartOneOfflineVoice" xml:space="preserve"><value>The one offline voice for {0}.</value></data>
+  <data name="PronunciationDataNotGiven" xml:space="preserve"><value>The speech runtime could not provide the pronunciation data this voice needs, so it cannot be installed from here yet.</value></data>
 </root>

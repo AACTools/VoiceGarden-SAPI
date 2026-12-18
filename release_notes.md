@@ -1,5 +1,20 @@
 # Release Notes
 
+## What's New in v0.9.1
+
+Kurdish and Tswana voices can be installed, each said to be unverified; every MMS voice says how large a download it is; and the speech runtime is 1.21.7. It contains everything in v0.9.0 and v0.8.0 as well.
+
+### Kurdish and Tswana Voices
+- **The Kurdish voice is offered: Berfin Renas, 23 MB, works offline.** So are the Tswana voice and Northern Kurdish in each of its three scripts. Each comes with **Unverified** beside it. The speech runtime had published the pronunciation data these voices need without validating it, and would not install it; its 1.21.7, carried here, installs it and says in its log that the locale is unvalidated. So the voices are there to be tried, and what they read is their own language's script
+- **A voice whose pronunciation data the runtime cannot provide says so.** The Bulgarian Coqui voice is one, and the message no longer tells the user to check their connection
+
+### The MMS Voices
+- **Each says how large it is: about 109 MB.** The speech runtime's catalogue gave no size for any of the 1,139 of them until its 1.21.7
+- A voice for a second script or a dialect of a language is listed under its language by the catalogue's own code now, where before only its name held it
+
+### Build
+- The repository no longer carries the `AzureSpeechSDKShim` submodule, and the build no longer fetches it. Nothing had built it since the Narrator voices were dropped, and fetching it was what timed out on the build service twice on the day v0.9.0 was released. Azure's voices are made by the speech runtime and never used it
+
 ## What's New in v0.9.0
 
 Long text is spoken a sentence at a time, so it starts sooner, can be stopped at once and no longer cuts off; word events are placed where the words are spoken; the volume setting works; and a quick start installs a first voice for you. The speech runtime is rust-tts-wrapper 1.21.6. It contains everything in v0.8.0 as well, so Phonon is in it.

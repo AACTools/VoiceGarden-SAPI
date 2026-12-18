@@ -298,9 +298,15 @@ public static class QuickStartCatalog
         }
 
         // Last among the offline voices, and said to be what they are: those
-        // the runtime has not checked. At most three — where a language is
-        // written in several scripts there is one for each.
-        result.AddRange(unverified.Take(3).Select(v => FromOffline(v, QuickStartNote.None)));
+        // the runtime has not checked. One for each voice, in the smallest
+        // file it comes in, as it is only to be tried; and at most three,
+        // where a language is written in several scripts.
+        result.AddRange(unverified
+            .OrderBy(v => v.SizeMb)
+            .ThenBy(v => v.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .DistinctBy(v => v.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Take(3)
+            .Select(v => FromOffline(v, QuickStartNote.None)));
 
         if (includeOnline)
         {
