@@ -17,7 +17,7 @@ Powered by [rust-tts-wrapper](https://github.com/AACTools/rust-tts-wrapper) for 
 | **Cloud TTS** | OpenAI, Google Cloud, AWS Polly, ElevenLabs, Cartesia, Deepgram | Yes |
 | **More cloud** | Watson, PlayHT, Wit.ai, Gemini, Qwen (Alibaba Cloud), Hume AI, xAI Grok, Fish Audio, Mistral, Murf, Unreal Speech, Resemble, Uplift AI, Models Lab | Yes |
 
-All engines support **word boundary events** for word highlighting in AAC software (Azure/Google report real timings, the rest audio-scaled estimates), and an event fires as its word is spoken. SSML bookmarks from cloud engines fire as real `SPEI_TTSBOOKMARK` events. One limit: the runtime reports a Phonon sentence's words only once the sentence's audio is complete ([#198](https://github.com/AACTools/rust-tts-wrapper/issues/198)). The adapter keeps each sentence back until it is made, so the events still follow the speech; it learns that of a voice from its first sentence, whose events therefore arrive together at the end.
+All engines support **word boundary events** for word highlighting in AAC software (Azure/Google report real timings, the rest audio-scaled estimates), and an event fires as its word is spoken. SSML bookmarks from cloud engines fire as real `SPEI_TTSBOOKMARK` events. One limit: where a voice reports a sentence's words only once its audio is complete — as Phonon voices did up to the speech runtime's 1.21.4 ([#198](https://github.com/AACTools/rust-tts-wrapper/issues/198), fixed in its 1.21.6) — the adapter keeps each sentence back until it is made, so the events still follow the speech; it learns that of a voice from its first sentence, whose events therefore arrive together at the end.
 
 ## Quick Start
 
