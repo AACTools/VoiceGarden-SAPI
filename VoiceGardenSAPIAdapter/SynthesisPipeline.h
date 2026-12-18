@@ -213,6 +213,12 @@ namespace SynthesisPipeline
 		// Audio of the piece not released yet.
 		size_t HeldBytes() const { return m_audio.size() - m_emitted; }
 
+		// Estimated events of the finished piece that came only after all its
+		// audio had been handed over (set by Release with `complete`).
+		size_t LateEvents() const { return m_lateEvents; }
+		// Events of the piece so far.
+		size_t Events() const { return m_events.size() + m_placed; }
+
 		// Items for the audio up to `upTo` bytes of the piece (all of it by
 		// default), each event in its place. `utteranceOffset` is the place of
 		// the piece's unreleased audio in the utterance. With `complete`, the
@@ -237,7 +243,10 @@ namespace SynthesisPipeline
 				if (e.estimated)
 				{
 					if (complete && e.arrivedAfterBytes >= total)
+					{
 						where = (std::min)(reported, static_cast<ULONGLONG>(total));
+						++m_lateEvents;
+					}
 					else if (e.arrivedAfterBytes <= limit)
 						where = e.arrivedAfterBytes;
 					else
@@ -283,12 +292,10 @@ namespace SynthesisPipeline
 
 			m_events.erase(std::remove_if(m_events.begin(), m_events.end(),
 				[](const PendingEvent& e) { return e.placed; }), m_events.end());
-			m_emitted = limit;
+			m_placed += ready.size();
+			m_emitted = complete ? 0 : limit;
 			if (complete)
-			{
-				m_audio.clear();
-				m_emitted = 0;
-			}
+				m_audio = std::vector<uint8_t>();   // the piece is done; its audio is in the items
 			return items;
 		}
 
@@ -306,6 +313,8 @@ namespace SynthesisPipeline
 		std::vector<uint8_t> m_audio;
 		std::vector<PendingEvent> m_events;
 		size_t m_emitted = 0;
+		size_t m_placed = 0;        // events already released
+		size_t m_lateEvents = 0;    // of the estimated ones, those that came after all the audio
 	};
 
 	// Between the worker and SAPI's thread. Bounded by the audio it holds: the

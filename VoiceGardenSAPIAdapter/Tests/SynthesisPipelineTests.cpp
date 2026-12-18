@@ -278,6 +278,35 @@ namespace
 			Check(piece.Release(0, bps, true).empty(), "an empty piece releases nothing");
 			Check(piece.Bytes() == 0 && piece.HeldBytes() == 0, "and holds nothing");
 		}
+		{
+			// A voice that hands its word events over only once a sentence's
+			// audio is complete is told apart from one in step: the events
+			// that came after all the audio are counted, and only those.
+			PieceAssembler late;
+			late.AddAudio(chunk.data(), chunk.size());
+			for (int i = 0; i < 3; ++i) late.AddEvent(WordEvent(0), 0.5f * i, true);
+			const auto items = late.Release(0, bps, true);
+			Check(items.size() == 3 && items[0].events.size() == 1 && items[0].audio.size() == 24000
+				&& items[1].events.size() == 1 && items[1].audio.size() == 24000
+				&& items[2].events.size() == 1 && items[2].audio.empty()
+				&& late.LateEvents() == 3 && late.Events() == 3, "three events after all the audio: three late, of three, placed by the times they report", Describe(items));
+			PieceAssembler inStep;
+			inStep.AddEvent(WordEvent(0), 0.0f, true);
+			inStep.AddAudio(chunk.data(), chunk.size());
+			inStep.AddEvent(WordEvent(5), 1.0f, true);
+			const auto ok = inStep.Release(0, bps, true);
+			Check(ok.size() == 2 && ok[0].events.size() == 1 && ok[0].audio.size() == 48000 && ok[1].events.size() == 1
+				&& inStep.LateEvents() == 1 && inStep.Events() == 2, "one before its audio and one after all of it: one late, of two", Describe(ok));
+			PieceAssembler measured;
+			measured.AddAudio(chunk.data(), chunk.size());
+			measured.AddEvent(WordEvent(0), 0.5f, false);
+			measured.Release(0, bps, true);
+			Check(measured.LateEvents() == 0, "a provider's measured time is never taken for late");
+			// A finished piece holds nothing. (Its counters of events stay
+			// readable for the caller; nothing of its audio does.)
+			Check(late.HeldBytes() == 0 && late.Bytes() == 0 && inStep.HeldBytes() == 0 && inStep.Bytes() == 0,
+				"a finished piece holds no audio: not a byte, and no underflow either");
+		}
 	}
 
 	void TestQueue()

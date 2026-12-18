@@ -135,6 +135,11 @@ private: // Member variables
 	size_t m_pieceStart = 0;                      // where the piece in hand begins in the plain text
 	size_t m_flushAtBytes = 0;                    // audio of a piece held before it goes to the queue
 	ULONGLONG m_utteranceAudioBytes = 0;          // audio the utterance has queued
+	// This voice hands its estimated word events over only after a sentence's
+	// audio is complete (so the first sentence is kept until it is complete
+	// too, as later ones always are). Learned from the first sentence that
+	// showed it; voices that hand events over in step keep their quick start.
+	bool m_holdFromStart = false;
 
 	// Of the audio SAPI asked the engine to render (the format passed to Speak).
 	double m_bytesPerSecond = 24000.0 * 2;

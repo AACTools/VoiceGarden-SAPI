@@ -536,9 +536,11 @@ void CTTSEngine::SynthesizeOnWorkerImpl(const std::wstring& text, bool useSsml, 
         m_boundarySearchPos = at;
         // The first sentence goes as soon as there is a cushion to play, so
         // that speech starts early; a later one is kept until it is complete,
-        // so that its word events can be placed in step, unless it grows so
-        // long that waiting for it would leave the speaker idle.
-        m_flushAtBytes = first ? prebufferBytes : maxLeadBytes;
+        // so that its word events can be placed in step — and so is the first
+        // one, once the voice has shown that it hands its events over only
+        // after a sentence is complete. A sentence is never kept past the most
+        // the worker may run ahead, which would leave the speaker idle.
+        m_flushAtBytes = (first && !m_holdFromStart) ? prebufferBytes : maxLeadBytes;
         if (first)
             m_rustTts->SetVolume(volume);
 
@@ -559,7 +561,17 @@ void CTTSEngine::SynthesizeOnWorkerImpl(const std::wstring& text, bool useSsml, 
             break;   // cancelled: what the piece made is not wanted
 
         const size_t madeBytes = m_piece.Bytes();
+        const size_t events = m_piece.Events();
         EmitPiece(true);
+
+        // Did this voice hold its word events back until the sentence was
+        // complete? Most of them, and more than one: one last event after
+        // the last chunk is the ordinary case for a voice in step.
+        if (!m_holdFromStart && m_piece.LateEvents() >= 2 && m_piece.LateEvents() * 2 >= events)
+        {
+            m_holdFromStart = true;
+            LogInfo("Speak: this voice hands its word events over after a sentence is complete; sentences are kept until they are");
+        }
 
         if (!spoken)
         {
