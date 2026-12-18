@@ -518,6 +518,26 @@ public class QuickStartCatalogTests
     }
 
     [Fact]
+    public void A_voice_may_not_go_by_a_services_name()
+    {
+        var services = new[] { "Google", "Azure", "Microsoft Edge" };
+
+        // Piper and Mimic 3 voices trained on Google's text-to-speech are called "google".
+        Assert.Equal("Mimic3 (Google)", QuickStartCatalog.VoiceTitle("Google", "mimic3", services));
+        Assert.Equal("Piper (Google)", QuickStartCatalog.VoiceTitle("Google", "piper", services));
+        // The service may be called by more than that: the first words of its name still are its name.
+        Assert.Equal("Piper (Google)", QuickStartCatalog.VoiceTitle("Google", "piper", new[] { "Google Cloud TTS", "Azure" }));
+        // But a word is a word: "Open" is not the first word of "OpenAI".
+        Assert.Equal("Open", QuickStartCatalog.VoiceTitle("Open", "piper", new[] { "OpenAI" }));
+        // Any other name is the voice's own.
+        Assert.Equal("Amy", QuickStartCatalog.VoiceTitle("Amy", "piper", services));
+        Assert.Equal("Chitwan", QuickStartCatalog.VoiceTitle("Chitwan", "piper", services));
+        // Nothing to go on gives nothing.
+        Assert.Equal("", QuickStartCatalog.VoiceTitle("", "piper", services));
+        Assert.Equal("Google", QuickStartCatalog.VoiceTitle("Google", "", services));
+    }
+
+    [Fact]
     public void Spelling_the_language_another_way_still_finds_its_voices()
     {
         var offline = new[] { Piper("piper-de_DE-thorsten-medium-int8", "de", "Male") };

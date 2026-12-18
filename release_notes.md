@@ -12,6 +12,9 @@ Kurdish and Tswana voices can be installed, each said to be unverified; every MM
 - **Each says how large it is: about 109 MB.** The speech runtime's catalogue gave no size for any of the 1,139 of them until its 1.21.7
 - A voice for a second script or a dialect of a language is listed under its language by the catalogue's own code now, where before only its name held it
 
+### Voices Named for Their Training Data
+- **A voice may not go by a service's name.** The speech runtime's catalogue names eight voices `google`, for the text-to-speech they were trained on. In Afrikaans the recommended offline voice was titled "Google", on a row that also named Google's service as one that needs a key. Such a voice is titled by its family now: "Mimic3 (Google)", "Piper (Google)"
+
 ### Build
 - The repository no longer carries the `AzureSpeechSDKShim` submodule, and the build no longer fetches it. Nothing had built it since the Narrator voices were dropped, and fetching it was what timed out on the build service twice on the day v0.9.0 was released. Azure's voices are made by the speech runtime and never used it
 
