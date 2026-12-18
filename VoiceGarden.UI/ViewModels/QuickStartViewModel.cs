@@ -31,20 +31,28 @@ public sealed record QuickStartOutcome(bool Ok, string Message, bool Cancelled =
 }
 
 /// <summary>
-/// Everything the quick start needs done: reading the catalogues, installing a
-/// voice, playing it, and the adapter's registration. The app supplies the real
-/// one; tests supply their own.
+/// Everything the quick start needs done: reading the catalogues, fetching and
+/// installing a voice, playing it, and the adapter's registration. The app
+/// supplies the real one; tests supply their own.
 /// </summary>
 public interface IQuickStartActions
 {
     Task<QuickStartSources> LoadAsync(CancellationToken cancellationToken);
 
-    /// <summary>Downloads the voice if it is not on this computer, then installs it to SAPI.</summary>
+    /// <summary>
+    /// Fetches the voice's model if it is not on this computer, and does
+    /// nothing more. Installing does this first; "Hear it" does it to play an
+    /// offline voice that has no clip of it to play instead.
+    /// </summary>
+    Task<QuickStartOutcome> DownloadAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress, CancellationToken cancellationToken);
+
+    /// <summary>Fetches the voice if it is not on this computer, then installs it to SAPI.</summary>
     Task<QuickStartOutcome> InstallAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Plays a short sample in the voice: <paramref name="text"/> where some
-    /// is given, and otherwise the app's own line for the voice's language.
+    /// Plays the voice: a clip of it where there is one and its model is not
+    /// here; <paramref name="text"/> where some is given and the voice can be
+    /// made here; and otherwise the app's own line for the voice's language.
     /// </summary>
     Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, string? text, CancellationToken cancellationToken);
 
@@ -217,10 +225,42 @@ public partial class QuickStartViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(InstallCommand))]
     [NotifyCanExecuteChangedFor(nameof(PreviewCommand))]
     [NotifyPropertyChangedFor(nameof(InstallButtonText))]
-    [NotifyPropertyChangedFor(nameof(CanHearSelected))]
     [NotifyPropertyChangedFor(nameof(TypesPreview))]
     [NotifyPropertyChangedFor(nameof(PreviewWatermark))]
+    [NotifyPropertyChangedFor(nameof(PlaysClip))]
+    [NotifyPropertyChangedFor(nameof(HearItNote))]
+    [NotifyPropertyChangedFor(nameof(HasHearItNote))]
     private QuickStartVoiceRow? selectedVoice;
+
+    public bool HasSuggestions => Suggestions.Count > 0;
+
+    public string NoSuggestionsText => SelectedLanguage is null
+        ? ""
+        : T("QuickStartNoVoices", SelectedLanguage.NativeName);
+
+    public string InstallButtonText => SelectedVoice?.Voice.IsInstalled == true
+        ? T("QuickStartAlreadyInstalled")
+        : T("QuickStartInstall");
+
+    /// <summary>
+    /// Whether "Hear it" will play a clip of the chosen voice: an offline
+    /// voice whose model is not here, and of which a clip is had.
+    /// </summary>
+    public bool PlaysClip => SelectedVoice?.Voice is { IsOffline: true, CanSynthesizeHere: false, PreviewUrl.Length: > 0 };
+
+    /// <summary>
+    /// What "Hear it" will do for the chosen voice, where that is more than
+    /// playing it; empty where it is not.
+    /// </summary>
+    public string HearItNote => SelectedVoice?.Voice switch
+    {
+        null => "",
+        { IsOffline: false } => "",
+        { CanSynthesizeHere: true } => "",
+        { PreviewUrl.Length: > 0 } => T("QuickStartClipNote"),
+        _ => T("QuickStartDownloadToHearNote"),
+    };
+    public bool HasHearItNote => HearItNote.Length > 0;
 
     /// <summary>What the user typed, to hear an unverified voice with.</summary>
     [ObservableProperty]
@@ -231,31 +271,62 @@ public partial class QuickStartViewModel : ObservableObject
     /// The chosen voice is heard with words typed for it. An unverified voice
     /// reads only its own language's script, and the app has a line in few of
     /// their languages: its sample would be a second of noise, which would
-    /// sound like a bad voice.
+    /// sound like a bad voice. A clip of it, where that is what will be
+    /// played, is played as it is.
     /// </summary>
-    public bool TypesPreview => SelectedVoice?.Voice.IsUnverified == true;
+    public bool TypesPreview => SelectedVoice?.Voice is { IsUnverified: true } && !PlaysClip;
 
     public string PreviewWatermark => T("QuickStartTypeToHear", SelectedLanguage?.Language.EnglishName ?? "");
 
-    public bool HasSuggestions => Suggestions.Count > 0;
+    // ----- how many of the language's offline voices are listed -----
 
-    /// <summary>Whether the chosen voice can be played where it is; an offline one cannot until its model is here.</summary>
-    public bool CanHearSelected => SelectedVoice?.Voice.CanHear == true;
+    /// <summary>Whether the voice page lists the language's other offline voices too, or only the shortlist.</summary>
+    [ObservableProperty]
+    private bool showAllVoices;
+    partial void OnShowAllVoicesChanged(bool value) => RebuildSuggestions();
 
-    public string NoSuggestionsText => SelectedLanguage is null
-        ? ""
-        : T("QuickStartNoVoices", SelectedLanguage.NativeName);
+    /// <summary>How many offline voices the page lists.</summary>
+    public int OfflineShown => Suggestions.Count(row => row.IsOffline);
 
-    public string InstallButtonText => SelectedVoice?.Voice.IsInstalled == true
-        ? T("QuickStartAlreadyInstalled")
-        : T("QuickStartInstall");
+    /// <summary>How many offline voices the language has, checked and unverified.</summary>
+    public int OfflineTotal => SelectedLanguage is null
+        ? 0
+        : SelectedLanguage.Language.OfflineVoices + SelectedLanguage.Language.UnverifiedOfflineVoices;
 
-    // ----- installing -----
+    public bool HasOfflineVoices => OfflineTotal > 0;
+
+    /// <summary>Whether the button has something to do: the rest to show, or the shortlist to go back to.</summary>
+    public bool CanToggleAllVoices => ShowAllVoices || OfflineShown < OfflineTotal;
+
+    /// <summary>The count, said so that "35 offline" on the language's row is not a surprise here.</summary>
+    public string VoicesCountNote
+    {
+        get
+        {
+            if (OfflineTotal == 0) return "";
+            var language = SelectedLanguage?.Language.EnglishName ?? "";
+            if (OfflineTotal == 1) return T("QuickStartOneOfflineVoice", language);
+            if (OfflineShown >= OfflineTotal)
+                return ShowAllVoices ? T("QuickStartShowingAllVoices", OfflineTotal, language) : T("QuickStartShowingFewVoices", OfflineTotal, language);
+            // Asked for more and still not all of them: what is left is a model
+            // with several voices in it, which is chosen in the main app.
+            return ShowAllVoices
+                ? T("QuickStartShowingTheRest", OfflineShown, OfflineTotal, language)
+                : T("QuickStartShowingSomeVoices", OfflineShown, OfflineTotal, language);
+        }
+    }
+
+    public string AllVoicesButtonText => ShowAllVoices ? T("QuickStartShowSuggested") : T("QuickStartShowAll");
+
+    // ----- fetching, installing -----
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(InstallCommand))]
     [NotifyCanExecuteChangedFor(nameof(PreviewCommand))]
     private bool isInstalling;
+
+    /// <summary>What the busy page says is being done: installing a voice, or getting one so that it can be heard.</summary>
+    [ObservableProperty] private string installingHeading = "";
 
     [ObservableProperty] private string installStatus = "";
     [ObservableProperty] private int installProgress;
@@ -359,17 +430,29 @@ public partial class QuickStartViewModel : ObservableObject
     private void RebuildSuggestions()
     {
         var key = SelectedLanguage?.Language.Key;
+        var chosen = SelectedVoice?.Voice.Id;
+
         Suggestions.Clear();
         if (key != null)
         {
-            foreach (var voice in QuickStartCatalog.Suggest(key, !OfflineOnly, _sources.Offline, _sources.Online, _sources.PreferredLocale))
+            foreach (var voice in QuickStartCatalog.Suggest(key, !OfflineOnly, _sources.Offline, _sources.Online, _sources.PreferredLocale, ShowAllVoices))
                 Suggestions.Add(ToRow(voice));
         }
         OnPropertyChanged(nameof(HasSuggestions));
+        OnPropertyChanged(nameof(OfflineShown));
+        OnPropertyChanged(nameof(OfflineTotal));
+        OnPropertyChanged(nameof(HasOfflineVoices));
+        OnPropertyChanged(nameof(CanToggleAllVoices));
+        OnPropertyChanged(nameof(VoicesCountNote));
+        OnPropertyChanged(nameof(AllVoicesButtonText));
 
-        // The recommended one, unless it is already installed: then the next
-        // the runtime has checked. An unverified voice is chosen, not fallen into.
-        SelectedVoice = Suggestions.FirstOrDefault(row => row.Voice.Note == QuickStartNote.Recommended && !row.IsInstalled)
+        // The voice chosen already, if it is still listed and not installed
+        // meanwhile (the lists were read again, or the rest of them were
+        // asked for). Otherwise the recommended one, unless it is already
+        // installed: then the next the runtime has checked. An unverified
+        // voice is chosen, not fallen into.
+        SelectedVoice = Suggestions.FirstOrDefault(row => chosen != null && !row.IsInstalled && string.Equals(row.Voice.Id, chosen, StringComparison.OrdinalIgnoreCase))
+                        ?? Suggestions.FirstOrDefault(row => row.Voice.Note == QuickStartNote.Recommended && !row.IsInstalled)
                         ?? Suggestions.FirstOrDefault(row => !row.IsInstalled && !row.IsUnverified)
                         ?? Suggestions.FirstOrDefault(row => !row.IsInstalled)
                         ?? Suggestions.FirstOrDefault();
@@ -419,6 +502,9 @@ public partial class QuickStartViewModel : ObservableObject
     {
         if (SelectedLanguage is null) return;
         ProblemText = "";
+        // A language is a fresh choice: its shortlist, and none of the last
+        // one's. A voice chosen before is kept if the language has it.
+        ShowAllVoices = false;
         RebuildSuggestions();
         CurrentPage = Page.Voice;
     }
@@ -431,6 +517,10 @@ public partial class QuickStartViewModel : ObservableObject
         RebuildLanguages();
         CurrentPage = Page.Language;
     }
+
+    /// <summary>Lists the language's other offline voices too, or only the shortlist again.</summary>
+    [RelayCommand]
+    private void ToggleAllVoices() => ShowAllVoices = !ShowAllVoices;
 
     private bool CanInstall() => SelectedVoice is not null && !IsInstalling;
 
@@ -450,6 +540,7 @@ public partial class QuickStartViewModel : ObservableObject
         }
 
         IsInstalling = true;
+        InstallingHeading = T("QuickStartInstalling");
         InstallingName = voice.DisplayName;
         InstallProgress = 0;
         InstallStatus = T("QuickStarting");
@@ -515,6 +606,63 @@ public partial class QuickStartViewModel : ObservableObject
         }
     }
 
+    /// <summary>
+    /// Fetches an offline voice's model, on the busy page, so that the voice
+    /// can be heard. True when it is here now.
+    /// </summary>
+    private async Task<bool> FetchAsync(QuickStartVoice voice)
+    {
+        IsInstalling = true;
+        InstallingHeading = T("QuickStartFetchingToHear");
+        InstallingName = voice.DisplayName;
+        InstallProgress = 0;
+        InstallStatus = T("QuickStarting");
+        CurrentPage = Page.Installing;
+        _cancellation = new CancellationTokenSource();
+
+        try
+        {
+            var progress = new Progress<(int percent, string status)>(p =>
+            {
+                InstallProgress = p.percent;
+                InstallStatus = p.status;
+            });
+            var outcome = await _actions.DownloadAsync(voice, progress, _cancellation.Token);
+            if (!outcome.Ok)
+            {
+                ProblemText = outcome.Cancelled
+                    ? T("InstallCancelled")
+                    : outcome.Message.Length > 0 ? outcome.Message : T("InstallFailed", "");
+                return false;
+            }
+
+            // The model is here now: the lists are read again, so that the
+            // voice is known to be one this computer can make.
+            _sources = await _actions.LoadAsync(CancellationToken.None);
+            OnPropertyChanged(nameof(OnlineNote));
+            OnPropertyChanged(nameof(HasOnlineNote));
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            ProblemText = T("InstallCancelled");
+            return false;
+        }
+        catch (Exception ex)
+        {
+            ProblemText = T("InstallFailed", ex.Message);
+            return false;
+        }
+        finally
+        {
+            CurrentPage = Page.Voice;
+            IsInstalling = false;
+            _cancellation.Dispose();
+            _cancellation = null;
+            RebuildSuggestions();
+        }
+    }
+
     // The name a speech app shows is the one read back from SAPI; what the
     // list called it is only a stand-in.
     private void ShowDone(QuickStartVoice voice, string? name)
@@ -551,11 +699,11 @@ public partial class QuickStartViewModel : ObservableObject
         CurrentPage = Page.Voice;
     }
 
-    // Only a voice that can be played where it is: an offline one needs its
-    // model on this computer first, and downloading it is what Install does.
-    // An unverified one needs words in its own language to read.
-    private bool CanPreview() => SelectedVoice is { Voice.CanHear: true } row && !IsInstalling
-        && (!row.Voice.IsUnverified || PreviewText.Trim().Length > 0);
+    // Every voice can be heard: made here, played from a clip of it, or —
+    // where neither is had — fetched first. An unverified voice that is to be
+    // made here needs words in its own language to read.
+    private bool CanPreview() => SelectedVoice is { } row && !IsInstalling
+        && (PlaysClip || !row.Voice.IsUnverified || PreviewText.Trim().Length > 0);
 
     [RelayCommand(CanExecute = nameof(CanPreview))]
     private async Task PreviewAsync()
@@ -563,6 +711,13 @@ public partial class QuickStartViewModel : ObservableObject
         var voice = SelectedVoice?.Voice;
         if (voice is null) return;
         ProblemText = "";
+
+        // An offline voice with neither its model here nor a clip of it: the
+        // model is fetched first, as installing it would fetch it.
+        if (!voice.CanHear && !await FetchAsync(voice)) return;
+
+        // The lists were read again by the fetch: the voice as they now have it.
+        voice = SelectedVoice?.Voice ?? voice;
         try
         {
             var outcome = await _actions.PreviewAsync(voice, TypesPreview ? PreviewText : null, CancellationToken.None);

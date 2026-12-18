@@ -465,6 +465,45 @@ public class QuickStartCatalogTests
     }
 
     [Fact]
+    public void Asked_for_everything_the_other_offline_voices_follow_the_shortlist_and_the_unverified_stay_last()
+    {
+        var offline = new[]
+        {
+            Piper("piper-en_US-amy-medium-int8", "en", "Female"),
+            Piper("piper-en_US-ryan-medium-int8", "en", "Male"),
+            Piper("piper-en_GB-alan-medium-int8", "en", "Male"),
+            Mms("mms_eng", "eng", "English"),
+        };
+
+        var few = QuickStartCatalog.Suggest("en", includeOnline: false, offline, Array.Empty<OnlineVoice>());
+        var all = QuickStartCatalog.Suggest("en", includeOnline: false, offline, Array.Empty<OnlineVoice>(), everything: true);
+
+        var shortlist = few.Where(v => !v.IsUnverified).Select(v => v.Id).ToList();
+        var allIds = all.Select(v => v.Id).ToList();
+
+        // The shortlist first, exactly as it was; then the language's other offline voices; the unverified last.
+        Assert.Equal(few.Where(v => !v.IsUnverified), all.Where(v => !v.IsUnverified).Take(shortlist.Count));
+        Assert.Equal(new[] { "piper-en_GB-alan-medium-int8", "piper-en_US-amy-medium-int8", "piper-en_US-ryan-medium-int8" },
+            allIds.Where(id => id != "mms_eng").OrderBy(id => id, StringComparer.Ordinal));
+        Assert.Equal("mms_eng", allIds[^1]);
+        Assert.True(all[^1].IsUnverified);
+    }
+
+    [Fact]
+    public void A_voice_with_a_clip_can_be_heard_before_its_model_is_here()
+    {
+        var withClip = new OfflineVoice("mms_abi", "sherpaonnx", "MMS", "MMS", "abi", "Neutral", "unknown", 0, 1, false, false,
+            IsUnverified: true, PreviewUrl: "https://example.test/abi.wav");
+
+        var heard = QuickStartCatalog.Suggest("abi", includeOnline: false, new[] { withClip }, Array.Empty<OnlineVoice>());
+        var notYet = QuickStartCatalog.Suggest("abi", includeOnline: false, new[] { withClip with { PreviewUrl = "" } }, Array.Empty<OnlineVoice>());
+
+        Assert.True(heard[0].CanHear);
+        Assert.False(heard[0].CanSynthesizeHere);
+        Assert.False(notYet[0].CanHear);
+    }
+
+    [Fact]
     public void Spelling_the_language_another_way_still_finds_its_voices()
     {
         var offline = new[] { Piper("piper-de_DE-thorsten-medium-int8", "de", "Male") };

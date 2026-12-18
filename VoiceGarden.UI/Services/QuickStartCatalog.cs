@@ -42,7 +42,8 @@ public sealed record OfflineVoice(
     string Locale = "",
     bool IsDownloaded = false,
     bool IsUnverified = false,
-    string LanguageName = "");
+    string LanguageName = "",
+    string PreviewUrl = "");
 
 /// <summary>An online voice that needs no key, as the quick start sees it.</summary>
 public sealed record OnlineVoice(string Id, string DisplayName, string Locale, string Gender, bool IsInstalled, string InstalledName = "");
@@ -61,15 +62,22 @@ public sealed record QuickStartVoice(
     string Locale,
     string InstalledName = "",
     bool IsDownloaded = true,
-    bool IsUnverified = false)
+    bool IsUnverified = false,
+    string PreviewUrl = "")
 {
     public bool IsOffline => Source != QuickStartSource.OnlineFree;
 
     /// <summary>
-    /// Whether it can be played now. An offline voice is made by a model that
-    /// has to be on this computer first; an online voice plays at once.
+    /// Whether this computer can make the voice now: an online voice, or an
+    /// offline one whose model is here.
     /// </summary>
-    public bool CanHear => !IsOffline || IsDownloaded || IsInstalled;
+    public bool CanSynthesizeHere => !IsOffline || IsDownloaded || IsInstalled;
+
+    /// <summary>
+    /// Whether it can be heard now: made here, or — of an offline voice whose
+    /// model is not here — played from a clip of it.
+    /// </summary>
+    public bool CanHear => CanSynthesizeHere || PreviewUrl.Length > 0;
 }
 
 /// <summary>
@@ -91,9 +99,10 @@ public sealed record QuickStartLanguage(
 /// What the quick start shows: which languages, and a shortlist of voices for
 /// one of them. A first-run user should not meet 1,787 models; three offline
 /// voices and three online ones are enough to choose from, and the main app
-/// has the rest. The voices the runtime has not checked are offered too — they
-/// are the only offline voice some thousand languages have — but last, and
-/// never as the one to recommend.
+/// has the rest — or, at a word, the voice page has: asked for everything, it
+/// lists the language's whole offline voices. The voices the runtime has not
+/// checked are offered too — they are the only offline voice some thousand
+/// languages have — but last, and never as the one to recommend.
 /// </summary>
 public static class QuickStartCatalog
 {
@@ -186,13 +195,17 @@ public static class QuickStartCatalog
     /// the runtime has not checked, then online ones. At most three of each.
     /// The first voice the runtime has checked carries
     /// <see cref="QuickStartNote.Recommended"/> unless one already does.
+    /// Asked for <paramref name="everything"/>, it lists the language's other
+    /// checked offline voices too, after the shortlist, in the catalogue's
+    /// order.
     /// </summary>
     public static IReadOnlyList<QuickStartVoice> Suggest(
         string languageKey,
         bool includeOnline,
         IEnumerable<OfflineVoice> offline,
         IEnumerable<OnlineVoice> online,
-        string? preferredLocale = null)
+        string? preferredLocale = null,
+        bool everything = false)
     {
         var result = new List<QuickStartVoice>();
 
@@ -271,6 +284,19 @@ public static class QuickStartCatalog
             if (other != null) result.Add(FromOffline(other, QuickStartNote.None));
         }
 
+        // Asked for everything: the rest of the language's checked offline
+        // voices follow, in the catalogue's order, so that the "35 offline" of
+        // the language's row can be seen as well as read. Only those that are
+        // someone to read: a model with many voices in it is chosen in the
+        // main app, where its voices can be told apart.
+        if (everything)
+        {
+            var listed = result.Select(v => v.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            result.AddRange(checkedVoices
+                .Where(v => !listed.Contains(v.Id) && IsSomeoneToRead(v))
+                .Select(v => FromOffline(v, QuickStartNote.None)));
+        }
+
         // Last among the offline voices, and said to be what they are: those
         // the runtime has not checked. At most three — where a language is
         // written in several scripts there is one for each.
@@ -323,7 +349,7 @@ public static class QuickStartCatalog
     private static QuickStartVoice FromOffline(OfflineVoice v, QuickStartNote note) => new(
         v.Id, v.EngineId, v.DisplayName, v.Family, v.Gender,
         v.IsLocalCatalogue ? QuickStartSource.LocalCatalogue : QuickStartSource.OfflineModel,
-        v.SizeMb, note, v.IsInstalled, v.Locale, v.InstalledName, v.IsDownloaded, v.IsUnverified);
+        v.SizeMb, note, v.IsInstalled, v.Locale, v.InstalledName, v.IsDownloaded, v.IsUnverified, v.PreviewUrl);
 
     private static bool IsFamily(OfflineVoice v, string family) =>
         string.Equals(v.Family, family, StringComparison.OrdinalIgnoreCase);

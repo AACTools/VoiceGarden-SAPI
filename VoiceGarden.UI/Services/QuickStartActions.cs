@@ -139,7 +139,8 @@ public sealed class QuickStartActions : IQuickStartActions
             Locale: locale,
             IsDownloaded: downloaded.Contains(model.Id),
             IsUnverified: model.IsUnverified,
-            LanguageName: language.Name));
+            LanguageName: language.Name,
+            PreviewUrl: PreviewClipsTable.Clips.TryGetValue(model.Id, out var clip) ? clip : ""));
     }
 
     // What tells two MMS models of one language apart is the script or the
@@ -171,7 +172,8 @@ public sealed class QuickStartActions : IQuickStartActions
                 IsLocalCatalogue: true,
                 IsInstalled: promoted.ContainsKey(token),
                 InstalledName: Name(promoted, token),
-                IsDownloaded: LocalEngineService.IsInstalled(engine, voice));
+                IsDownloaded: LocalEngineService.IsInstalled(engine, voice),
+                PreviewUrl: PreviewClipsTable.Clips.TryGetValue(model.Id, out var clip) ? clip : "");
         }
     }
 
@@ -229,7 +231,27 @@ public sealed class QuickStartActions : IQuickStartActions
             _ => await InstallOnlineAsync(voice),
         };
 
-    private static async Task<QuickStartOutcome> InstallSherpaAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress)
+    /// <inheritdoc />
+    public async Task<QuickStartOutcome> DownloadAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress, CancellationToken cancellationToken)
+    {
+        // An online voice has nothing to fetch.
+        if (voice.Source == QuickStartSource.OnlineFree) return QuickStartOutcome.Success;
+        if (voice.Source == QuickStartSource.OfflineModel)
+            return await FetchSherpaAsync(voice, progress) ?? QuickStartOutcome.Success;
+        return await FetchLocalAsync(voice, progress, cancellationToken) ?? QuickStartOutcome.Success;
+    }
+
+    // ----- the model a voice is made with -----
+
+    // Each fetches the model if it is not on this computer, and returns what
+    // went wrong if something did: the first half of installing a voice, and
+    // all that "Hear it" needs of it.
+
+    private static string DownloadProblem(Exception ex) =>
+        Loc.GetString("DownloadFailedTitle", Loc.GetString("QuickStartTheVoice"))
+        + " (" + (ex.InnerException?.Message ?? ex.Message) + ")";
+
+    private static async Task<QuickStartOutcome?> FetchSherpaAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress)
     {
         var model = (await SherpaModelService.LoadCatalogAsync()).FirstOrDefault(model => model.Id == voice.Id);
         if (model == null)
@@ -243,11 +265,47 @@ public sealed class QuickStartActions : IQuickStartActions
             }
             catch (Exception ex)
             {
-                return new QuickStartOutcome(false, Loc.GetString("DownloadFailedTitle", Loc.GetString("QuickStartTheVoice"))
-                    + " (" + (ex.InnerException?.Message ?? ex.Message) + ")");
+                return new QuickStartOutcome(false, DownloadProblem(ex));
             }
         }
+        return null;
+    }
 
+    private static async Task<QuickStartOutcome?> FetchLocalAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress, CancellationToken cancellationToken)
+    {
+        var engine = EngineDefinition.AvailableLocalEngines().Engines
+            .FirstOrDefault(engine => string.Equals(engine.EngineId, voice.EngineId, StringComparison.OrdinalIgnoreCase));
+        var model = engine?.Models.FirstOrDefault(model => model.Id == voice.Id);
+        var engineVoice = model == null
+            ? null
+            : LocalEngineService.VoicesFor(model, Array.Empty<LocalEngineService.WrapperVoice>()).FirstOrDefault();
+        if (engine == null || model == null || engineVoice == null)
+            return new QuickStartOutcome(false, Loc.GetString("QuickStartVoiceGone"));
+
+        if (!LocalEngineService.IsInstalled(engine, engineVoice))
+        {
+            try
+            {
+                await LocalEngineService.DownloadModelAsync(engine, model, progress, cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                return new QuickStartOutcome(false, DownloadProblem(ex));
+            }
+        }
+        return null;
+    }
+
+    private static async Task<QuickStartOutcome> InstallSherpaAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress)
+    {
+        var fetched = await FetchSherpaAsync(voice, progress);
+        if (fetched != null) return fetched;
+
+        var model = (await SherpaModelService.LoadCatalogAsync()).First(model => model.Id == voice.Id);
         var token = "Sherpa-" + model.Id;
         var ok = await Task.Run(() =>
         {
@@ -282,6 +340,9 @@ public sealed class QuickStartActions : IQuickStartActions
 
     private static async Task<QuickStartOutcome> InstallLocalAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress, CancellationToken cancellationToken)
     {
+        var fetched = await FetchLocalAsync(voice, progress, cancellationToken);
+        if (fetched != null) return fetched;
+
         var engine = EngineDefinition.AvailableLocalEngines().Engines
             .FirstOrDefault(engine => string.Equals(engine.EngineId, voice.EngineId, StringComparison.OrdinalIgnoreCase));
         var model = engine?.Models.FirstOrDefault(model => model.Id == voice.Id);
@@ -290,23 +351,6 @@ public sealed class QuickStartActions : IQuickStartActions
             : LocalEngineService.VoicesFor(model, Array.Empty<LocalEngineService.WrapperVoice>()).FirstOrDefault();
         if (engine == null || model == null || engineVoice == null)
             return new QuickStartOutcome(false, Loc.GetString("QuickStartVoiceGone"));
-
-        if (!LocalEngineService.IsInstalled(engine, engineVoice))
-        {
-            try
-            {
-                await LocalEngineService.DownloadModelAsync(engine, model, progress, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                return new QuickStartOutcome(false, Loc.GetString("DownloadFailedTitle", Loc.GetString("QuickStartTheVoice"))
-                    + " (" + ex.Message + ")");
-            }
-        }
 
         var (code, reason) = await Task.Run(() =>
         {
@@ -367,8 +411,37 @@ public sealed class QuickStartActions : IQuickStartActions
 
     // ----- hearing it -----
 
+    // A clip of a voice, as a WAV on the web: played as it is.
+    private static async Task<QuickStartOutcome> PlayClipAsync(string url, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+            using var response = await http.GetAsync(url, System.Net.Http.HttpCompletionOption.ResponseContentRead, cancellationToken);
+            response.EnsureSuccessStatusCode();
+            var wav = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+            if (wav.Length < 44)
+                return new QuickStartOutcome(false, Loc.GetString("NoAudio"));
+            AudioPreview.PlayWave(wav, "vg_clip_");
+            return QuickStartOutcome.Success;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new QuickStartOutcome(false, Loc.GetString("PreviewFailed", ex.InnerException?.Message ?? ex.Message));
+        }
+    }
+
     public async Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, string? text, CancellationToken cancellationToken)
     {
+        // A clip of the voice, where there is one and its model is not here
+        // to make it: heard at once, where the model would be a download first.
+        if (voice.IsOffline && !voice.CanSynthesizeHere && voice.PreviewUrl.Length > 0)
+            return await PlayClipAsync(voice.PreviewUrl, cancellationToken);
+
         try
         {
             switch (voice.Source)

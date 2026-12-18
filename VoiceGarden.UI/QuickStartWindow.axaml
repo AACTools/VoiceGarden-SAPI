@@ -99,12 +99,14 @@
                 <TextBlock Text="{lang:Localize QuickStartKeyedNote}" TextWrapping="Wrap" Classes="Hint" Margin="0,2,0,0"/>
             </StackPanel>
 
-            <!-- ===== PAGE: THE VOICE ===== -->
-            <StackPanel IsVisible="{Binding IsVoicePage}" Margin="36,20,36,12" Spacing="12">
-                <TextBlock Text="{Binding VoicePageHeading}" FontSize="17" FontWeight="SemiBold"
-                           Foreground="{StaticResource VGForegroundBrush}"/>
-                <ListBox ItemsSource="{Binding Suggestions}" SelectedItem="{Binding SelectedVoice}"
-                         MinHeight="200"
+            <!-- ===== PAGE: THE VOICE =====
+                 A grid, not a stack: the list takes the room that is left and
+                 scrolls, where in a stack it would grow past the window. -->
+            <Grid IsVisible="{Binding IsVoicePage}" Margin="36,20,36,12" RowDefinitions="Auto, *, Auto, Auto, Auto, Auto">
+                <TextBlock Grid.Row="0" Text="{Binding VoicePageHeading}" FontSize="17" FontWeight="SemiBold"
+                           Foreground="{StaticResource VGForegroundBrush}" Margin="0,0,0,12"/>
+                <ListBox Grid.Row="1" ItemsSource="{Binding Suggestions}" SelectedItem="{Binding SelectedVoice}"
+                         MinHeight="120"
                          AutomationProperties.Name="{lang:Localize QuickStartStepVoice}">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:QuickStartVoiceRow">
@@ -141,22 +143,30 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                <TextBlock Grid.Row="2" Text="{Binding NoSuggestionsText}" IsVisible="{Binding !HasSuggestions}"
+                           TextWrapping="Wrap" Classes="Hint" Margin="0,0,0,12"/>
                 <!-- An unverified voice is heard with words typed for it -->
-                <TextBox Text="{Binding PreviewText, Delay=200}" Watermark="{Binding PreviewWatermark}"
-                         IsVisible="{Binding TypesPreview}" AutomationProperties.Name="{Binding PreviewWatermark}"/>
-                <TextBlock Text="{lang:Localize QuickStartUnverifiedHint}" IsVisible="{Binding TypesPreview}"
-                           TextWrapping="Wrap" Classes="Hint"/>
-                <TextBlock Text="{Binding NoSuggestionsText}" IsVisible="{Binding !HasSuggestions}"
-                           TextWrapping="Wrap" Classes="Hint"/>
-                <TextBlock Text="{lang:Localize QuickStartHearItNote}" IsVisible="{Binding !CanHearSelected}"
-                           TextWrapping="Wrap" Classes="Hint"/>
-                <TextBlock Text="{lang:Localize QuickStartMoreVoices}" TextWrapping="Wrap" Classes="Hint"/>
-            </StackPanel>
-
+                <StackPanel Grid.Row="3" IsVisible="{Binding TypesPreview}" Spacing="6" Margin="0,0,0,12">
+                    <TextBox Text="{Binding PreviewText, Delay=200}" Watermark="{Binding PreviewWatermark}"
+                             AutomationProperties.Name="{Binding PreviewWatermark}"/>
+                    <TextBlock Text="{lang:Localize QuickStartUnverifiedHint}" TextWrapping="Wrap" Classes="Hint"/>
+                </StackPanel>
+                <!-- What "Hear it" will do, where that is more than play the voice -->
+                <TextBlock Grid.Row="4" Text="{Binding HearItNote}" IsVisible="{Binding HasHearItNote}"
+                           TextWrapping="Wrap" Classes="Hint" Margin="0,0,0,12"/>
+                <!-- How many of the offline voices the language has are listed here, and the rest -->
+                <StackPanel Grid.Row="5" Spacing="6">
+                    <TextBlock Text="{Binding VoicesCountNote}" IsVisible="{Binding HasOfflineVoices}" TextWrapping="Wrap" Classes="Hint"/>
+                    <Button Content="{Binding AllVoicesButtonText}" Command="{Binding ToggleAllVoicesCommand}"
+                            IsVisible="{Binding CanToggleAllVoices}" Classes="Secondary" HorizontalAlignment="Left"
+                            Padding="10,4" FontSize="12"/>
+                    <TextBlock Text="{lang:Localize QuickStartMoreVoices}" TextWrapping="Wrap" Classes="Hint"/>
+                </StackPanel>
+            </Grid>
             <!-- ===== PAGE: INSTALLING ===== -->
             <StackPanel IsVisible="{Binding IsInstallingPage}" Margin="36,24,36,12" Spacing="16"
                         VerticalAlignment="Center">
-                <TextBlock Text="{lang:Localize QuickStartInstalling}" FontSize="15"
+                <TextBlock Text="{Binding InstallingHeading}" FontSize="15"
                            Foreground="{StaticResource VGMutedBrush}"/>
                 <TextBlock Text="{Binding InstallingName}" FontSize="24" FontWeight="Bold" TextWrapping="Wrap"
                            Foreground="{StaticResource VGForegroundBrush}"/>

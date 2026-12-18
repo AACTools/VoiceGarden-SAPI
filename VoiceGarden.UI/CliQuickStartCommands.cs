@@ -3,9 +3,11 @@ using VoiceGarden.UI.Services;
 namespace VoiceGarden.UI;
 
 /// <summary>
-/// <c>voicegarden quickstart [language]</c>: what the first-run setup would
-/// show, read from the real catalogues — its languages, or the voices it would
-/// offer for one of them. It installs nothing.
+/// <c>voicegarden quickstart [language] [--offline] [--all]</c>: what the
+/// first-run setup would show, read from the real catalogues — its languages,
+/// or the voices it would offer for one of them; with <c>--all</c>, all of
+/// the language's offline voices, as the voice page lists them when asked.
+/// It installs nothing.
 /// </summary>
 public static class CliQuickStartCommands
 {
@@ -13,10 +15,13 @@ public static class CliQuickStartCommands
     {
         string? language = null;
         var offlineOnly = false;
+        var everything = false;
         for (var i = 1; i < args.Length; i++)
         {
             if (args[i].Equals("--offline", StringComparison.OrdinalIgnoreCase))
                 offlineOnly = true;
+            else if (args[i].Equals("--all", StringComparison.OrdinalIgnoreCase))
+                everything = true;
             else if (language == null)
                 language = args[i];
         }
@@ -52,10 +57,11 @@ public static class CliQuickStartCommands
             return 2;
         }
 
-        Console.WriteLine($"Voices the quick start offers for {wanted.NativeName} ({wanted.Key}){(offlineOnly ? ", offline only" : "")}:");
+        Console.WriteLine($"Voices the quick start offers for {wanted.NativeName} ({wanted.Key}){(offlineOnly ? ", offline only" : "")}{(everything ? ", all of them" : "")}:");
         if (sources.OnlineProblem.Length > 0)
             Console.Error.WriteLine($"Online voices could not be listed: {sources.OnlineProblem}");
-        var voices = QuickStartCatalog.Suggest(wanted.Key, !offlineOnly, sources.Offline, sources.Online, sources.PreferredLocale);
+        var voices = QuickStartCatalog.Suggest(wanted.Key, !offlineOnly, sources.Offline, sources.Online, sources.PreferredLocale, everything);
+        Console.WriteLine($"  {voices.Count(voice => voice.IsOffline)} of the {wanted.OfflineVoices + wanted.UnverifiedOfflineVoices} offline voices listed");
         if (voices.Count == 0)
             Console.WriteLine("  none");
         foreach (var voice in voices)
@@ -66,9 +72,11 @@ public static class CliQuickStartCommands
                 QuickStartNote.SmallAndFast => "  small and fast",
                 _ => "",
             };
-            Console.WriteLine($"  {(voice.Note == QuickStartNote.Recommended ? "*" : voice.IsUnverified ? "~" : " ")} {voice.Source,-13} {voice.EngineId,-10} {voice.Id,-46} {voice.DisplayName,-28} {voice.Gender,-7}{(voice.SizeMb > 0 ? $" {voice.SizeMb,4:N0} MB" : "        ")}{why}{(voice.IsInstalled ? "  installed as '" + voice.InstalledName + "'" : "")}");
+            var marks = why + (voice.PreviewUrl.Length > 0 ? "  clip" : "")
+                + (voice.IsOffline && (voice.IsDownloaded || voice.IsInstalled) ? "  model here" : "");
+            Console.WriteLine($"  {(voice.Note == QuickStartNote.Recommended ? "*" : voice.IsUnverified ? "~" : " ")} {voice.Source,-13} {voice.EngineId,-10} {voice.Id,-46} {voice.DisplayName,-28} {voice.Gender,-7}{(voice.SizeMb > 0 ? $" {voice.SizeMb,4:N0} MB" : "        ")}{marks}");
         }
-        Console.WriteLine("  (* recommended   ~ unverified: the runtime has not checked it)");
+        Console.WriteLine("  (* recommended   ~ unverified: the runtime has not checked it   clip: a clip of it is played without its model   model here: its model is on this computer)");
         return 0;
     }
 }

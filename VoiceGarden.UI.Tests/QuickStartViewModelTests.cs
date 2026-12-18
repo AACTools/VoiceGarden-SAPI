@@ -44,9 +44,27 @@ public class QuickStartViewModelTests
         }
 
         public string? PreviewedText { get; private set; }
+        public QuickStartVoice? PreviewedVoice { get; private set; }
+        public List<QuickStartVoice> Fetched { get; } = new();
+        public QuickStartOutcome FetchResult { get; set; } = QuickStartOutcome.Success;
+
+        public Task<QuickStartOutcome> DownloadAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress, CancellationToken cancellationToken)
+        {
+            Fetched.Add(voice);
+            if (FetchResult.Ok && voice.Source == QuickStartSource.OfflineModel)
+            {
+                // As the lists would have it afterwards.
+                Sources = Sources with
+                {
+                    Offline = Sources.Offline.Select(v => v.Id == voice.Id ? v with { IsDownloaded = true } : v).ToList(),
+                };
+            }
+            return Task.FromResult(FetchResult);
+        }
 
         public Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, string? text, CancellationToken cancellationToken)
         {
+            PreviewedVoice = voice;
             PreviewedText = text;
             return Task.FromResult(PreviewResult);
         }
@@ -177,6 +195,97 @@ public class QuickStartViewModelTests
         vm = Make(new FakeActions { Sources = three });
         await vm.StartAsync();
         Assert.Equal("QuickStartKeyNote|Azure, OpenAI, ElevenLabs", Assert.Single(vm.Languages).KeyNote);
+    }
+
+    // An offline voice as the lists have it before anything is fetched.
+    private static OfflineVoice NotHere(string id, string key, bool unverified = false, string clip = "") =>
+        new(id, "sherpaonnx", "piper", id, key, "Neutral", "medium", 20, 1, false, false, IsUnverified: unverified, PreviewUrl: clip);
+
+    [Fact]
+    public async Task An_offline_voice_with_a_clip_is_heard_from_it_without_a_download()
+    {
+        var actions = new FakeActions
+        {
+            Sources = new QuickStartSources(new[] { NotHere("mms_abi", "abi", unverified: true, clip: "https://example.test/abi.wav") },
+                Array.Empty<OnlineVoice>(), new Dictionary<string, IReadOnlyList<string>>(), PreferredLocale: "abi"),
+        };
+        var vm = Make(actions);
+        await vm.StartAsync();
+        vm.NextCommand.Execute(null);
+
+        Assert.True(vm.PlaysClip);
+        // Words typed for it could not be used yet, so there is nowhere to type them.
+        Assert.False(vm.TypesPreview);
+        Assert.Equal("QuickStartClipNote", vm.HearItNote);
+        Assert.True(vm.PreviewCommand.CanExecute(null));
+
+        await vm.PreviewCommand.ExecuteAsync(null);
+        Assert.Empty(actions.Fetched);
+        Assert.Equal("mms_abi", actions.PreviewedVoice?.Id);
+    }
+
+    [Fact]
+    public async Task An_offline_voice_with_no_clip_is_fetched_before_it_is_heard()
+    {
+        var actions = new FakeActions
+        {
+            Sources = new QuickStartSources(new[] { NotHere("mms_xxx", "xxx", unverified: true) },
+                Array.Empty<OnlineVoice>(), new Dictionary<string, IReadOnlyList<string>>(), PreferredLocale: "en-US"),
+        };
+        var vm = Make(actions);
+        await vm.StartAsync();
+        vm.NextCommand.Execute(null);
+
+        Assert.Equal("QuickStartDownloadToHearNote", vm.HearItNote);
+        Assert.True(vm.TypesPreview);
+        Assert.False(vm.PreviewCommand.CanExecute(null)); // words of its own language first
+        vm.PreviewText = "hello";
+        Assert.True(vm.PreviewCommand.CanExecute(null));
+
+        var pageChanges = 0;
+        vm.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(vm.CurrentPage)) pageChanges++; };
+        await vm.PreviewCommand.ExecuteAsync(null);
+
+        Assert.Equal(new[] { "mms_xxx" }, actions.Fetched.Select(voice => voice.Id));
+        Assert.Equal("mms_xxx", actions.PreviewedVoice?.Id);
+        Assert.True(actions.PreviewedVoice?.IsDownloaded);
+        Assert.Equal("hello", actions.PreviewedText);
+        Assert.Equal(QuickStartViewModel.Page.Voice, vm.CurrentPage);
+        Assert.Equal(2, pageChanges); // to the busy page, and back
+        Assert.False(vm.IsInstalling);
+    }
+
+    [Fact]
+    public async Task The_voice_page_says_how_many_of_the_offline_voices_it_lists_and_can_list_them_all()
+    {
+        var voices = Enumerable.Range(1, 5)
+            .Select(n => new OfflineVoice($"piper-en_US-v{n}-medium", "sherpaonnx", "piper", $"V{n}", "en", "Neutral", "medium", 20, 1, false, false))
+            .ToList();
+        var actions = new FakeActions
+        {
+            Sources = new QuickStartSources(voices, Array.Empty<OnlineVoice>(), new Dictionary<string, IReadOnlyList<string>>(), PreferredLocale: "en-US"),
+        };
+        var vm = Make(actions);
+        await vm.StartAsync();
+        Assert.Equal("QuickStartBadgeOffline|5", Assert.Single(vm.Languages).Availability);
+        vm.NextCommand.Execute(null);
+
+        // The shortlist: two voices, and the row says so.
+        Assert.Equal(2, vm.Suggestions.Count(row => row.IsOffline));
+        Assert.Equal("QuickStartShowingSomeVoices|2,5,English", vm.VoicesCountNote);
+        Assert.Equal("QuickStartShowAll", vm.AllVoicesButtonText);
+        Assert.True(vm.CanToggleAllVoices);
+
+        vm.ToggleAllVoicesCommand.Execute(null);
+        Assert.Equal(5, vm.Suggestions.Count(row => row.IsOffline));
+        Assert.Equal("QuickStartShowingAllVoices|5,English", vm.VoicesCountNote);
+        Assert.Equal("QuickStartShowSuggested", vm.AllVoicesButtonText);
+        // The suggested ones first, and the voice chosen still chosen.
+        Assert.Equal("piper-en_US-v1-medium", vm.Suggestions[0].Voice.Id);
+        Assert.Equal("piper-en_US-v1-medium", vm.SelectedVoice?.Voice.Id);
+
+        vm.ToggleAllVoicesCommand.Execute(null);
+        Assert.Equal(2, vm.Suggestions.Count(row => row.IsOffline));
     }
 
     private static async Task<QuickStartViewModel> OnTheVoicePageForEnglishAsync(FakeActions actions)
@@ -389,18 +498,24 @@ public class QuickStartViewModelTests
     }
 
     [Fact]
-    public async Task A_voice_that_is_not_on_the_computer_yet_cannot_be_heard()
+    public async Task A_voice_that_is_not_on_the_computer_yet_is_fetched_to_be_heard()
     {
         var actions = new FakeActions { Sources = EnglishAndGerman() };
         var vm = await OnTheVoicePageForEnglishAsync(actions);
 
-        // The recommended offline voice: its model is not here yet.
+        // The recommended offline voice: its model is not here yet, and that is said.
         Assert.Equal("piper-en_US-amy-medium-int8", vm.SelectedVoice?.Voice.Id);
-        Assert.False(vm.CanHearSelected);
-        Assert.False(vm.PreviewCommand.CanExecute(null));
+        Assert.Equal("QuickStartDownloadToHearNote", vm.HearItNote);
+        Assert.True(vm.PreviewCommand.CanExecute(null));
 
+        await vm.PreviewCommand.ExecuteAsync(null);
+        Assert.Equal(new[] { "piper-en_US-amy-medium-int8" }, actions.Fetched.Select(voice => voice.Id));
+        Assert.Equal("piper-en_US-amy-medium-int8", actions.PreviewedVoice?.Id);
+        Assert.Equal("", vm.HearItNote); // its model is here now
+
+        // An online voice is heard as it is.
         vm.SelectedVoice = vm.Suggestions.Single(row => row.Voice.Id == "en-US-AvaNeural");
-        Assert.True(vm.CanHearSelected);
+        Assert.Equal("", vm.HearItNote);
         Assert.True(vm.PreviewCommand.CanExecute(null));
     }
 

@@ -886,4 +886,14 @@
   <data name="UnverifiedVoiceToolTip" xml:space="preserve"><value>The speech runtime has not checked this model. It may not sound right: try it and see.</value></data>
   <data name="PreviewNoSample" xml:space="preserve"><value>There is no sample line in this language to play. Hear the voice in your speech app.</value></data>
   <data name="QuickStartKeyNoteMore" xml:space="preserve"><value>Also {0} and {1} more, with a key</value></data>
+  <data name="QuickStartClipNote" xml:space="preserve"><value>Plays a short sample of this voice from the TTS Voice Catalog. To hear it read words of your own, install it first.</value></data>
+  <data name="QuickStartDownloadToHearNote" xml:space="preserve"><value>To hear this voice, its model is downloaded first: the same download that installing it makes.</value></data>
+  <data name="QuickStartFetchingToHear" xml:space="preserve"><value>Getting the voice so that it can be heard</value></data>
+  <data name="QuickStartShowAll" xml:space="preserve"><value>Show more</value></data>
+  <data name="QuickStartShowSuggested" xml:space="preserve"><value>Show the suggested ones only</value></data>
+  <data name="QuickStartShowingSomeVoices" xml:space="preserve"><value>{0} of the {1} offline voices for {2} are listed here, the best ones first; the rest are in the main app, under Voices.</value></data>
+  <data name="QuickStartShowingTheRest" xml:space="preserve"><value>{0} of the {1} offline voices for {2} are listed here. The others are models with several voices in them, which are chosen in the main app, under Voices.</value></data>
+  <data name="QuickStartShowingAllVoices" xml:space="preserve"><value>All {0} offline voices for {1}, the suggested ones first.</value></data>
+  <data name="QuickStartShowingFewVoices" xml:space="preserve"><value>The {0} offline voices for {1}.</value></data>
+  <data name="QuickStartOneOfflineVoice" xml:space="preserve"><value>The one offline voice for {0}.</value></data>
 </root>

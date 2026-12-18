@@ -58,13 +58,37 @@ public static class AudioPreview
             return; // cannot even write the temp file — nothing to play
         }
 
+        PlayWaveFile(tempFile);
+    }
+
+    /// <summary>
+    /// Play a WAV file's bytes on a background thread: a clip of a voice, as
+    /// <see cref="PlayPcm"/> plays samples the computer has just made. The
+    /// temp file is deleted after playback. Fire-and-forget.
+    /// </summary>
+    public static void PlayWave(byte[] wav, string tempPrefix = "vg_clip_")
+    {
+        if (wav.Length < 44) return; // not even a WAV header
+        var tempFile = Path.Combine(Path.GetTempPath(), $"{tempPrefix}{Guid.NewGuid():N}.wav");
+        try
+        {
+            File.WriteAllBytes(tempFile, wav);
+        }
+        catch
+        {
+            return;
+        }
+
+        PlayWaveFile(tempFile);
+    }
+
+    private static void PlayWaveFile(string tempFile) =>
         _ = System.Threading.Tasks.Task.Run(() =>
         {
             try { using var player = new System.Media.SoundPlayer(tempFile); player.PlaySync(); }
             catch { }
             finally { try { File.Delete(tempFile); } catch { } }
         });
-    }
 
     /// <summary>
     /// Language-appropriate preview text for a SherpaOnnx model. MMS models

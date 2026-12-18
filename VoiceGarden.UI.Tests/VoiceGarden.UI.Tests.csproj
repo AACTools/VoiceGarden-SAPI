@@ -49,6 +49,7 @@
     <!-- Which languages the keyed services list: the runtime's and the dataset's, over the generated table. -->
     <Compile Include="..\VoiceGarden.UI\Services\KeyedLanguages.cs" Link="Services\KeyedLanguages.cs" />
     <Compile Include="..\VoiceGarden.UI\Services\KeyedLanguagesTable.g.cs" Link="Services\KeyedLanguagesTable.g.cs" />
+    <Compile Include="..\VoiceGarden.UI\Services\PreviewClipsTable.g.cs" Link="Services\PreviewClipsTable.g.cs" />
     <Compile Include="..\VoiceGarden.UI\ViewModels\QuickStartViewModel.cs" Link="ViewModels\QuickStartViewModel.cs" />
   </ItemGroup>
 

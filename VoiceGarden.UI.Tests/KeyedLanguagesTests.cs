@@ -32,6 +32,24 @@ public class KeyedLanguagesTests
     }
 
     [Fact]
+    public void The_clips_table_is_what_it_should_be()
+    {
+        Assert.Contains("TTS-Dataset@", PreviewClipsTable.Source);
+
+        var clips = PreviewClipsTable.Clips;
+        Assert.NotEmpty(clips);
+        foreach (var (model, clip) in clips)
+        {
+            Assert.Matches("^[a-z0-9][a-z0-9_.-]*$", model);
+            Assert.StartsWith("https://", clip);
+            Assert.EndsWith(".wav", clip);
+        }
+
+        // The English Phonon voice's clip is found by the runtime's name for its model.
+        Assert.True(clips.ContainsKey("phonon-31m-en"));
+    }
+
+    [Fact]
     public void The_table_is_what_it_should_be()
     {
         Assert.Contains("TTS-Dataset@", KeyedLanguagesTable.Source);
