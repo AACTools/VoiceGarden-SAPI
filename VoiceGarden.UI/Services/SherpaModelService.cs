@@ -48,12 +48,14 @@ public class SherpaModelService
         /// The runtime has not checked that this model works and sounds right.
         /// It can still be downloaded, with that said beside it: every MMS
         /// model is one, and they are the only offline voice some thousand
-        /// languages have.
+        /// languages have. So is a model whose pronunciation data is published
+        /// and not yet validated: the runtime installs that data when asked
+        /// for it, and says in its log that the locale is unvalidated.
         /// </summary>
-        public bool IsUnverified => Readiness == "unverified";
+        public bool IsUnverified => Readiness is "unverified" or "blocked:bundle-not-validated";
         public bool CanDownload => !string.IsNullOrEmpty(Url)
             && !Url.Contains("fp16", StringComparison.OrdinalIgnoreCase)
-            && (Readiness is "ready" or "needs_bundle" or "unverified"
+            && (Readiness is "ready" or "needs_bundle" or "unverified" or "blocked:bundle-not-validated"
                 || Readiness == "needs_assets:vocoder" && ModelType.Equals("zipvoice", StringComparison.OrdinalIgnoreCase));
         /// <summary>Downloadable, and checked by the runtime.</summary>
         public bool CanDownloadChecked => CanDownload && !IsUnverified;
@@ -751,11 +753,21 @@ public class SherpaModelService
         if (!(forClone ? model.CanDownloadForClone : model.CanDownload))
             throw new InvalidOperationException($"Model {model.Id} is unavailable for this Sherpa-ONNX runtime.");
 
-        if (model.Readiness == "needs_bundle")
+        // A voice whose pronunciation data is published but not validated has
+        // it provisioned the same way: that is what "unverified" covers.
+        if (model.Readiness is "needs_bundle" or "blocked:bundle-not-validated")
         {
             progress?.Report((0, Localization.Loc.GetString("PreparingPronunciationData")));
             if (!await Task.Run(() => Native.tts_provision_sherpa_g2p_bundle(model.Id)))
-                throw new InvalidOperationException(Localization.Loc.GetString("PronunciationDataFailed"));
+            {
+                // For a checked voice this fails for want of a connection. For
+                // one whose data is not validated it can also be that the
+                // runtime has no data to give, which is no fault of the connection.
+                var problem = model.Readiness == "blocked:bundle-not-validated"
+                    ? "PronunciationDataNotGiven"
+                    : "PronunciationDataFailed";
+                throw new InvalidOperationException(Localization.Loc.GetString(problem));
+            }
         }
 
         await EnsureZipvoiceVocoderAsync(model, progress);

@@ -364,13 +364,12 @@ public class QuickStartCatalogTests
     [Fact]
     public void No_more_than_three_unverified_voices_are_offered()
     {
-        var offline = new[]
-        {
-            Mms("mms_urd-script_arabic", "urd", "Urdu"),
-            Mms("mms_urd-script_devanagari", "urd", "Urdu"),
-            Mms("mms_urd-script_latin", "urd", "Urdu"),
-            Mms("mms_urd-script_cyrillic", "urd", "Urdu"),
-        };
+        // As the app names them: one voice for each script the language is written in.
+        var scripts = new[] { "Arabic", "Devanagari", "Latin", "Old Hungarian" };
+        var offline = scripts
+            .Select(script => new OfflineVoice($"mms_urd-script_{script.ToLowerInvariant().Replace(" ", "_")}", "sherpaonnx", "MMS",
+                $"MMS ({script} script)", "urd", "Neutral", "unknown", 109, 1, false, false, IsUnverified: true, LanguageName: "Urdu"))
+            .ToList();
 
         var voices = QuickStartCatalog.Suggest("ur", includeOnline: false, offline, Array.Empty<OnlineVoice>());
 
@@ -501,6 +500,41 @@ public class QuickStartCatalogTests
         Assert.True(heard[0].CanHear);
         Assert.False(heard[0].CanSynthesizeHere);
         Assert.False(notYet[0].CanHear);
+    }
+
+    [Fact]
+    public void A_voice_the_runtime_has_not_checked_is_offered_once_in_its_smallest_file()
+    {
+        var medium = new OfflineVoice("piper-ku_TR-berfin_renas-medium", "sherpaonnx", "piper", "Berfin renas", "ku", "Neutral", "medium", 77, 1, false, false,
+            IsUnverified: true);
+        var small = medium with { Id = "piper-ku_TR-berfin_renas-medium-int8", SizeMb = 23 };
+
+        var voices = QuickStartCatalog.Suggest("ku", includeOnline: false, new[] { medium, small }, Array.Empty<OnlineVoice>());
+
+        var voice = Assert.Single(voices);
+        Assert.Equal("piper-ku_TR-berfin_renas-medium-int8", voice.Id);
+        Assert.True(voice.IsUnverified);
+        Assert.Equal(23, voice.SizeMb);
+    }
+
+    [Fact]
+    public void A_voice_may_not_go_by_a_services_name()
+    {
+        var services = new[] { "Google", "Azure", "Microsoft Edge" };
+
+        // Piper and Mimic 3 voices trained on Google's text-to-speech are called "google".
+        Assert.Equal("Mimic3 (Google)", QuickStartCatalog.VoiceTitle("Google", "mimic3", services));
+        Assert.Equal("Piper (Google)", QuickStartCatalog.VoiceTitle("Google", "piper", services));
+        // The service may be called by more than that: the first words of its name still are its name.
+        Assert.Equal("Piper (Google)", QuickStartCatalog.VoiceTitle("Google", "piper", new[] { "Google Cloud TTS", "Azure" }));
+        // But a word is a word: "Open" is not the first word of "OpenAI".
+        Assert.Equal("Open", QuickStartCatalog.VoiceTitle("Open", "piper", new[] { "OpenAI" }));
+        // Any other name is the voice's own.
+        Assert.Equal("Amy", QuickStartCatalog.VoiceTitle("Amy", "piper", services));
+        Assert.Equal("Chitwan", QuickStartCatalog.VoiceTitle("Chitwan", "piper", services));
+        // Nothing to go on gives nothing.
+        Assert.Equal("", QuickStartCatalog.VoiceTitle("", "piper", services));
+        Assert.Equal("Google", QuickStartCatalog.VoiceTitle("Google", "", services));
     }
 
     [Fact]

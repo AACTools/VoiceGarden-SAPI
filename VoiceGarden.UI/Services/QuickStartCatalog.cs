@@ -113,6 +113,39 @@ public static class QuickStartCatalog
     private static readonly string[] HigherQualityFamilies = { "kokoro", "kyutai" };
 
     /// <summary>
+    /// What a voice is called in the list. A catalogue names some voices for
+    /// the data they were trained on, and one of those names can be a
+    /// service's: Piper and Mimic 3 voices trained on Google's text-to-speech
+    /// are called "google", which reads as Google's cloud service, that needs
+    /// a key, in a list that names that service too. Such a voice is called
+    /// by its family, with the name after it.
+    /// </summary>
+    /// <param name="name">The voice's name as the catalogue has it, made readable.</param>
+    /// <param name="family">The family it belongs to, as the catalogue's id has it: "piper".</param>
+    /// <param name="serviceNames">How the app names its services: "Google", "Azure", "Microsoft Edge".</param>
+    public static string VoiceTitle(string name, string family, IEnumerable<string> serviceNames)
+    {
+        var called = name.Trim();
+        if (called.Length == 0) return "";
+        var by = family.Trim();
+        if (by.Length == 0) return called;
+
+        // A service's name, or the first words of one: "Google" is how such a
+        // voice is called, and the service is "Google Cloud…". ("Open" is not
+        // the first word of "OpenAI": a word ends at a space.)
+        static bool IsServiceName(string service, string called)
+        {
+            var s = service.Trim();
+            return s.Equals(called, StringComparison.OrdinalIgnoreCase)
+                || s.StartsWith(called + " ", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return serviceNames.Any(service => IsServiceName(service, called))
+            ? $"{char.ToUpperInvariant(by[0])}{by[1..]} ({called})"
+            : called;
+    }
+
+    /// <summary>
     /// Every language that has a voice the quick start can install, and every
     /// language a cloud service that needs a key is known to list — those are
     /// listed with the service named, so the user knows where to go for them.
@@ -298,9 +331,15 @@ public static class QuickStartCatalog
         }
 
         // Last among the offline voices, and said to be what they are: those
-        // the runtime has not checked. At most three — where a language is
-        // written in several scripts there is one for each.
-        result.AddRange(unverified.Take(3).Select(v => FromOffline(v, QuickStartNote.None)));
+        // the runtime has not checked. One for each voice, in the smallest
+        // file it comes in, as it is only to be tried; and at most three,
+        // where a language is written in several scripts.
+        result.AddRange(unverified
+            .OrderBy(v => v.SizeMb)
+            .ThenBy(v => v.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .DistinctBy(v => v.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .Take(3)
+            .Select(v => FromOffline(v, QuickStartNote.None)));
 
         if (includeOnline)
         {

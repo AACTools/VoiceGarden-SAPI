@@ -101,7 +101,7 @@ public sealed class QuickStartActions : IQuickStartActions
     private static string Name(Dictionary<string, string> promoted, string tokenName) =>
         promoted.GetValueOrDefault(tokenName) ?? "";
 
-    private static IEnumerable<OfflineVoice> FromSherpa(SherpaModelService.CatalogModel model, Dictionary<string, string> promoted, HashSet<string> downloaded)
+    private IEnumerable<OfflineVoice> FromSherpa(SherpaModelService.CatalogModel model, Dictionary<string, string> promoted, HashSet<string> downloaded)
     {
         // A model that speaks many languages is chosen in the main app, where
         // its languages can be told apart.
@@ -131,7 +131,7 @@ public sealed class QuickStartActions : IQuickStartActions
         var locale = LocaleOf(model.Id);
         var token = "Sherpa-" + model.Id;
         return languages.Select(language => new OfflineVoice(
-            model.Id, "sherpaonnx", family, VoiceName(model),
+            model.Id, "sherpaonnx", family, VoiceName(model, family),
             language.Key, gender, model.Quality ?? "", model.FileSizeMb ?? 0, model.NumSpeakers ?? 0,
             IsLocalCatalogue: false,
             IsInstalled: promoted.ContainsKey(token),
@@ -145,12 +145,21 @@ public sealed class QuickStartActions : IQuickStartActions
 
     // What tells two MMS models of one language apart is the script or the
     // dialect in the id ("mms_urd-script_arabic"); the model's own name is
-    // the language's, which the list has said already.
-    private static string VoiceName(SherpaModelService.CatalogModel model)
+    // the language's, which the list has said already. Any other voice is
+    // called what the catalogue calls it, unless that is a service's name.
+    private string VoiceName(SherpaModelService.CatalogModel model, string family)
     {
-        if (!model.Id.StartsWith("mms_", StringComparison.OrdinalIgnoreCase)) return ReadableName(model.Name);
-        var match = System.Text.RegularExpressions.Regex.Match(model.Id, @"^mms_[a-z]{3}-(script|dialect)_(.+)$");
-        return match.Success ? $"MMS ({ReadableName(match.Groups[2].Value)} {match.Groups[1].Value})" : "MMS";
+        if (model.Id.StartsWith("mms_", StringComparison.OrdinalIgnoreCase))
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(model.Id, @"^mms_[a-z]{3}-(script|dialect)_(.+)$");
+            return match.Success ? $"MMS ({ReadableName(match.Groups[2].Value)} {match.Groups[1].Value})" : "MMS";
+        }
+        // The services' names as the app has them: what the Engines tab calls
+        // them, and what the credential settings call them should the runtime
+        // not say.
+        var services = _engines.AllEngines.Select(engine => engine.DisplayName)
+            .Concat(EngineDefinition.DiscoverAll().Select(engine => engine.DisplayName));
+        return QuickStartCatalog.VoiceTitle(ReadableName(model.Name), family, services);
     }
 
     private static IEnumerable<OfflineVoice> FromLocalEngine(LocalEngineService.LocalEngine engine, Dictionary<string, string> promoted)
