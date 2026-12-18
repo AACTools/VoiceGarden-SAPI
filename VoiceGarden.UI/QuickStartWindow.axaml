@@ -130,14 +130,22 @@
                                             HorizontalAlignment="Right">
                                     <TextBlock Text="{Binding Kind}" FontSize="12" HorizontalAlignment="Right"
                                                Foreground="{StaticResource VGMutedBrush}"/>
-                                    <TextBlock Text="{Binding Note}" IsVisible="{Binding HasNote}" FontSize="12"
-                                               FontWeight="SemiBold" HorizontalAlignment="Right"
-                                               Foreground="{StaticResource VGPrimaryBrush}"/>
+                                    <TextBlock Text="{Binding PlainNote}" IsVisible="{Binding !!PlainNote.Length}" FontSize="12"
+                                        FontWeight="SemiBold" HorizontalAlignment="Right"
+                                        Foreground="{StaticResource VGPrimaryBrush}"/>
+                                    <!-- Unverified is no recommendation, and is not written as one -->
+                                    <TextBlock Text="{Binding CautionNote}" IsVisible="{Binding !!CautionNote.Length}" FontSize="12"
+                                        FontWeight="SemiBold" HorizontalAlignment="Right" Foreground="#B45309"/>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                <!-- An unverified voice is heard with words typed for it -->
+                <TextBox Text="{Binding PreviewText, Delay=200}" Watermark="{Binding PreviewWatermark}"
+                         IsVisible="{Binding TypesPreview}" AutomationProperties.Name="{Binding PreviewWatermark}"/>
+                <TextBlock Text="{lang:Localize QuickStartUnverifiedHint}" IsVisible="{Binding TypesPreview}"
+                           TextWrapping="Wrap" Classes="Hint"/>
                 <TextBlock Text="{Binding NoSuggestionsText}" IsVisible="{Binding !HasSuggestions}"
                            TextWrapping="Wrap" Classes="Hint"/>
                 <TextBlock Text="{lang:Localize QuickStartHearItNote}" IsVisible="{Binding !CanHearSelected}"

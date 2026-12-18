@@ -95,6 +95,31 @@ public static class LanguageKey
         return NameToTwo.GetValueOrDefault(text.Trim());
     }
 
+    /// <summary>
+    /// The key for a language as a catalogue codes it: its two-letter code
+    /// where it has one, and otherwise its three-letter code — the only code
+    /// most of the MMS models' thousand languages have. Null for what is no
+    /// code at all.
+    /// </summary>
+    public static string? Of(string? code)
+    {
+        var two = TwoLetter(code);
+        if (two != null) return two;
+        var s = (code ?? "").Trim().ToLowerInvariant();
+        return IsLetters(s, 3) ? s : null;
+    }
+
+    /// <summary>
+    /// Whether the platform knows a language by this key, and so can name it
+    /// in its own words. False for a three-letter key.
+    /// </summary>
+    public static bool IsKnown(string? key)
+    {
+        if (key == null || !IsLetters(key, 2)) return false;
+        try { CultureInfo.GetCultureInfo(key); return true; }
+        catch (CultureNotFoundException) { return false; }
+    }
+
     /// <summary>Whether two keys name the same language, whatever their case; no key equals an empty one.</summary>
     public static bool EqualsKey(string? a, string? b) =>
         string.Equals(Normalise(a), Normalise(b), StringComparison.Ordinal);

@@ -37,7 +37,7 @@ public partial class QuickStartWindow : Window
     {
         public Task<QuickStartSources> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(QuickStartSources.Empty);
         public Task<QuickStartOutcome> InstallAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress, CancellationToken cancellationToken) => Task.FromResult(QuickStartOutcome.Success);
-        public Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, CancellationToken cancellationToken) => Task.FromResult(QuickStartOutcome.Success);
+        public Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, string? text, CancellationToken cancellationToken) => Task.FromResult(QuickStartOutcome.Success);
         public bool IsAdapterRegistered => true;
         public bool CanRegisterAdapter => false;
         public Task<QuickStartOutcome> RegisterAdapterAsync() => Task.FromResult(QuickStartOutcome.Success);

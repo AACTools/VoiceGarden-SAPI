@@ -324,6 +324,132 @@ public class QuickStartCatalogTests
         Assert.Equal("VoiceGarden Piper amy", voice.InstalledName);
     }
 
+    // An MMS model as the quick start is given one: one speaker, no size from
+    // the catalogue, a language the catalogue codes with three letters.
+    private static OfflineVoice Mms(string id, string code, string languageName, bool unverified = true) =>
+        new(id, "sherpaonnx", "MMS", "MMS", code, "Neutral", "unknown", 0, 1, false, false,
+            IsUnverified: unverified, LanguageName: languageName);
+
+    [Fact]
+    public void An_unverified_voice_is_offered_after_the_checked_ones_and_is_never_recommended()
+    {
+        var offline = new[]
+        {
+            Piper("piper-en_US-amy-medium-int8", "en", "Female"),
+            Mms("mms_eng", "eng", "English"),
+        };
+
+        var voices = QuickStartCatalog.Suggest("en", includeOnline: false, offline, Array.Empty<OnlineVoice>());
+
+        Assert.Equal(new[] { "piper-en_US-amy-medium-int8", "mms_eng" }, voices.Select(v => v.Id));
+        Assert.Equal(QuickStartNote.Recommended, voices[0].Note);
+        Assert.False(voices[0].IsUnverified);
+        Assert.True(voices[1].IsUnverified);
+        Assert.Equal(QuickStartNote.None, voices[1].Note);
+    }
+
+    [Fact]
+    public void Where_unverified_voices_are_all_a_language_has_they_are_offered_and_none_is_recommended()
+    {
+        var offline = new[] { Mms("mms_guj", "guj", "Gujarati") };
+
+        var voices = QuickStartCatalog.Suggest("gu", includeOnline: false, offline, Array.Empty<OnlineVoice>());
+
+        var voice = Assert.Single(voices);
+        Assert.Equal("mms_guj", voice.Id);
+        Assert.True(voice.IsUnverified);
+        Assert.Equal(QuickStartNote.None, voice.Note);
+    }
+
+    [Fact]
+    public void No_more_than_three_unverified_voices_are_offered()
+    {
+        var offline = new[]
+        {
+            Mms("mms_urd-script_arabic", "urd", "Urdu"),
+            Mms("mms_urd-script_devanagari", "urd", "Urdu"),
+            Mms("mms_urd-script_latin", "urd", "Urdu"),
+            Mms("mms_urd-script_cyrillic", "urd", "Urdu"),
+        };
+
+        var voices = QuickStartCatalog.Suggest("ur", includeOnline: false, offline, Array.Empty<OnlineVoice>());
+
+        Assert.Equal(new[] { "mms_urd-script_arabic", "mms_urd-script_devanagari", "mms_urd-script_latin" }, voices.Select(v => v.Id));
+    }
+
+    [Fact]
+    public void A_checked_voice_of_another_family_is_offered_where_the_language_has_nothing_else()
+    {
+        OfflineVoice Student(string id, string key) =>
+            new(id, "sherpaonnx", "willwade", "Gujarati", key, "Neutral", "", 0, 1, false, false);
+
+        var only = QuickStartCatalog.Suggest("gu", includeOnline: false,
+            new[] { Student("willwade-student-guj-student", "gu"), Mms("mms_guj", "guj", "Gujarati") }, Array.Empty<OnlineVoice>());
+        Assert.Equal(new[] { "willwade-student-guj-student", "mms_guj" }, only.Select(v => v.Id));
+        Assert.Equal(QuickStartNote.Recommended, only[0].Note);
+
+        // Beside a Piper voice it is not: the better voice is enough.
+        var beside = QuickStartCatalog.Suggest("en", includeOnline: false,
+            new[] { Piper("piper-en_US-amy-medium-int8", "en", "Female"), Student("willwade-student-eng-a96", "en") },
+            Array.Empty<OnlineVoice>());
+        Assert.Equal(new[] { "piper-en_US-amy-medium-int8" }, beside.Select(v => v.Id));
+    }
+
+    [Fact]
+    public void A_language_only_an_unverified_voice_covers_is_listed_as_the_catalogue_names_it()
+    {
+        var languages = QuickStartCatalog.Languages(
+            new[] { Mms("mms_abi", "abi", "Abidji") }, Array.Empty<OnlineVoice>(), NoKeyed, offlineOnly: false);
+
+        var abidji = Assert.Single(languages);
+        Assert.Equal("abi", abidji.Key);
+        Assert.Equal("Abidji", abidji.NativeName);
+        Assert.Equal("Abidji", abidji.EnglishName);
+        Assert.Equal(0, abidji.OfflineVoices);
+        Assert.Equal(1, abidji.UnverifiedOfflineVoices);
+    }
+
+    [Fact]
+    public void A_language_the_platform_knows_keeps_its_own_name_and_counts_its_voices_apart()
+    {
+        var languages = QuickStartCatalog.Languages(
+            new[]
+            {
+                Mms("mms_guj", "guj", "Gujarati"),
+                Piper("piper-de_DE-thorsten-medium-int8", "de", "Male"),
+                Mms("mms_deu", "deu", "German"),
+            },
+            Array.Empty<OnlineVoice>(), NoKeyed, offlineOnly: false);
+
+        var gujarati = languages.Single(l => l.Key == "gu");
+        Assert.Equal("Gujarati", gujarati.EnglishName);
+        // The platform's own name for it, in its own words — not the catalogue's English one.
+        Assert.NotEqual("Gujarati", gujarati.NativeName);
+        Assert.NotEqual("GU", gujarati.NativeName);
+
+        var german = languages.Single(l => l.Key == "de");
+        Assert.Equal(1, german.OfflineVoices);
+        Assert.Equal(1, german.UnverifiedOfflineVoices);
+    }
+
+    [Fact]
+    public void A_language_whose_only_offline_voice_is_unverified_counts_as_offline()
+    {
+        var languages = QuickStartCatalog.Languages(
+            new[] { Mms("mms_abi", "abi", "Abidji") }, new[] { Edge("fil-PH-BlessicaNeural", "fil-PH") }, NoKeyed, offlineOnly: true);
+
+        Assert.Equal("abi", Assert.Single(languages).Key);
+    }
+
+    [Fact]
+    public void A_language_the_catalogue_cannot_name_is_shown_by_its_code()
+    {
+        var languages = QuickStartCatalog.Languages(
+            new[] { Mms("mms_abi", "abi", "Unknown") }, Array.Empty<OnlineVoice>(), NoKeyed, offlineOnly: false);
+
+        Assert.Equal("ABI", Assert.Single(languages).NativeName);
+    }
+
     [Fact]
     public void Spelling_the_language_another_way_still_finds_its_voices()
     {

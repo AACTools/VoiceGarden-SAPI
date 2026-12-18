@@ -877,4 +877,12 @@
   <data name="QuickStartRunAgainTitle" xml:space="preserve"><value>Set up a voice</value></data>
   <data name="QuickStartRunAgainHint" xml:space="preserve"><value>Choose a language and a voice, and VoiceGarden installs it for you. It is the setup that runs the first time; it can be run again at any time.</value></data>
   <data name="QuickStartRunAgain" xml:space="preserve"><value>Set up a voice</value></data>
+  <data name="QuickStartBadgeOfflineUnverified" xml:space="preserve"><value>{0} offline, unverified</value></data>
+  <data name="QuickStartBadgeOfflineUnverifiedOne" xml:space="preserve"><value>1 offline, unverified</value></data>
+  <data name="QuickStartUnverifiedNote" xml:space="preserve"><value>Unverified: try it and see</value></data>
+  <data name="QuickStartTypeToHear" xml:space="preserve"><value>Type something in {0} to hear this voice</value></data>
+  <data name="QuickStartUnverifiedHint" xml:space="preserve"><value>The speech runtime has not checked this voice, and it reads only its own language’s script. Hear it with a few words of yours before you install it.</value></data>
+  <data name="UnverifiedVoice" xml:space="preserve"><value>Unverified</value></data>
+  <data name="UnverifiedVoiceToolTip" xml:space="preserve"><value>The speech runtime has not checked this model. It may not sound right: try it and see.</value></data>
+  <data name="PreviewNoSample" xml:space="preserve"><value>There is no sample line in this language to play. Hear the voice in your speech app.</value></data>
 </root>

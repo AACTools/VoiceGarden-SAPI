@@ -109,27 +109,51 @@ public sealed class QuickStartActions : IQuickStartActions
     {
         // A model that speaks many languages is chosen in the main app, where
         // its languages can be told apart.
-        var keys = (model.Language ?? new List<SherpaModelService.CatalogLanguage>())
-            .Select(language => LanguageKey.TwoLetter(language.LangCode))
-            .Where(key => key != null)
-            .Select(key => key!)
-            .Distinct()
+        // A language Windows has no name for keeps the code the catalogue
+        // gives it, and the catalogue's own name for it: most of the MMS
+        // models' languages are known no other way here.
+        var languages = (model.Language ?? new List<SherpaModelService.CatalogLanguage>())
+            .Select(language => (Key: LanguageKey.Of(language.LangCode), Name: language.LanguageName ?? ""))
+            .Where(entry => entry.Key != null)
+            .Select(entry => (Key: entry.Key!, entry.Name))
+            .DistinctBy(entry => entry.Key, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (keys.Count == 0 || keys.Count > 3)
+        // Some models are catalogued without a language code — among the MMS
+        // models, those for a second script or a dialect of a language — and
+        // carry it in their id instead: "mms_urd-script_arabic" is Urdu.
+        if (languages.Count == 0)
+        {
+            var inId = System.Text.RegularExpressions.Regex.Match(model.Id, @"^mms_(?<code>[a-z]{3})(?:-|$)");
+            if (inId.Success && LanguageKey.Of(inId.Groups["code"].Value) is { } fromId)
+                languages.Add((fromId, model.Name ?? ""));
+        }
+        if (languages.Count == 0 || languages.Count > 3)
             return Array.Empty<OfflineVoice>();
 
-        var family = model.Id.Split('-', '_')[0];
+        var family = model.Id.StartsWith("mms_", StringComparison.OrdinalIgnoreCase) ? "MMS" : model.Id.Split('-', '_')[0];
         var gender = SherpaModelService.DeriveSherpaGender(model.Id, model.Name, model.NumSpeakers ?? 0);
         var locale = LocaleOf(model.Id);
         var token = "Sherpa-" + model.Id;
-        return keys.Select(key => new OfflineVoice(
-            model.Id, "sherpaonnx", family, ReadableName(model.Name),
-            key, gender, model.Quality ?? "", model.FileSizeMb ?? 0, model.NumSpeakers ?? 0,
+        return languages.Select(language => new OfflineVoice(
+            model.Id, "sherpaonnx", family, VoiceName(model),
+            language.Key, gender, model.Quality ?? "", model.FileSizeMb ?? 0, model.NumSpeakers ?? 0,
             IsLocalCatalogue: false,
             IsInstalled: promoted.ContainsKey(token),
             InstalledName: Name(promoted, token),
             Locale: locale,
-            IsDownloaded: downloaded.Contains(model.Id)));
+            IsDownloaded: downloaded.Contains(model.Id),
+            IsUnverified: model.IsUnverified,
+            LanguageName: language.Name));
+    }
+
+    // What tells two MMS models of one language apart is the script or the
+    // dialect in the id ("mms_urd-script_arabic"); the model's own name is
+    // the language's, which the list has said already.
+    private static string VoiceName(SherpaModelService.CatalogModel model)
+    {
+        if (!model.Id.StartsWith("mms_", StringComparison.OrdinalIgnoreCase)) return ReadableName(model.Name);
+        var match = System.Text.RegularExpressions.Regex.Match(model.Id, @"^mms_[a-z]{3}-(script|dialect)_(.+)$");
+        return match.Success ? $"MMS ({ReadableName(match.Groups[2].Value)} {match.Groups[1].Value})" : "MMS";
     }
 
     private static IEnumerable<OfflineVoice> FromLocalEngine(LocalEngineService.LocalEngine engine, Dictionary<string, string> promoted)
@@ -347,7 +371,7 @@ public sealed class QuickStartActions : IQuickStartActions
 
     // ----- hearing it -----
 
-    public async Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, CancellationToken cancellationToken)
+    public async Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, string? text, CancellationToken cancellationToken)
     {
         try
         {
@@ -375,6 +399,13 @@ public sealed class QuickStartActions : IQuickStartActions
                     if (resolved.modelId.Length == 0)
                         return new QuickStartOutcome(false, Loc.GetString("DownloadModelFirst"));
 
+                    // The words typed for it, where there are any: an unverified
+                    // voice reads only its own script. With none, and no line
+                    // of the app's own in the language, there is nothing to read.
+                    var line = text is { Length: > 0 } ? text : AudioPreview.GetSherpaPreviewText(voice.Id, voice.DisplayName);
+                    if (line.Trim().Length == 0)
+                        return new QuickStartOutcome(false, Loc.GetString("PreviewNoSample"));
+
                     var audio = await Task.Run(() =>
                     {
                         using var client = new RustTtsWrapper.TtsClient("sherpaonnx", new Dictionary<string, string>
@@ -382,7 +413,7 @@ public sealed class QuickStartActions : IQuickStartActions
                             { "modelId", resolved.modelId },
                             { "modelPath", resolved.basePath },
                         });
-                        return client.SynthToBytes(AudioPreview.GetSherpaPreviewText(voice.Id, voice.DisplayName));
+                        return client.SynthToBytes(line);
                     }, cancellationToken);
                     return Play(audio, resolved.sampleRate > 0 ? resolved.sampleRate : 24000);
                 }

@@ -379,7 +379,10 @@ public partial class EnginesViewModel : ObservableObject
         {
             var langs = await Task.Run(async () =>
             {
-                var catalog = (await SherpaModelService.LoadCatalogAsync()).Where(model => model.CanDownload);
+                // Checked voices only. This is what an engine is chosen by,
+                // and a model the runtime has not checked is a poor reason to
+                // say an engine speaks a language.
+                var catalog = (await SherpaModelService.LoadCatalogAsync()).Where(model => model.CanDownloadChecked);
                 var names = catalog
                     .SelectMany(c => c.Language ?? Enumerable.Empty<SherpaModelService.CatalogLanguage>())
                     .Select(l => l.LanguageName)

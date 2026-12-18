@@ -117,6 +117,11 @@
                                                     ToolTip.Tip="{Binding LicenseToolTip}">
                                                 <TextBlock Text="{Binding LicenseBadge}"/>
                                             </Border>
+                                            <!-- The runtime has not checked this model: offered, and said to be so -->
+                                            <Border Classes="Badge" Background="#64748B" IsVisible="{Binding !!UnverifiedBadge.Length}"
+                                                    ToolTip.Tip="{Binding UnverifiedToolTip}">
+                                                <TextBlock Text="{Binding UnverifiedBadge}"/>
+                                            </Border>
                                             <!-- The runtime flags this model as one it does not stand behind -->
                                             <Border Classes="Badge" Background="#64748B" IsVisible="{Binding !!ExperimentalBadge.Length}"
                                                     ToolTip.Tip="{Binding ExperimentalBadge}">

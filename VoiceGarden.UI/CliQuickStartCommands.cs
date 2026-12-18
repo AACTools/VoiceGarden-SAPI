@@ -34,6 +34,7 @@ public static class CliQuickStartCommands
             {
                 var parts = new List<string>();
                 if (entry.OfflineVoices > 0) parts.Add($"{entry.OfflineVoices} offline");
+                if (entry.UnverifiedOfflineVoices > 0) parts.Add($"{entry.UnverifiedOfflineVoices} offline, unverified");
                 if (entry.HasFreeOnline) parts.Add("free online");
                 if (entry.KeyedEngines.Count > 0) parts.Add("with a key: " + string.Join(", ", entry.KeyedEngines));
                 Console.WriteLine($"  {entry.Key,-4} {entry.NativeName,-24} {entry.EnglishName,-30} {string.Join("; ", parts)}");
@@ -65,9 +66,9 @@ public static class CliQuickStartCommands
                 QuickStartNote.SmallAndFast => "  small and fast",
                 _ => "",
             };
-            Console.WriteLine($"  {(voice.Note == QuickStartNote.Recommended ? "*" : " ")} {voice.Source,-13} {voice.EngineId,-10} {voice.Id,-46} {voice.DisplayName,-12} {voice.Gender,-7}{(voice.SizeMb > 0 ? $" {voice.SizeMb,4:N0} MB" : "        ")}{why}{(voice.IsInstalled ? "  installed as '" + voice.InstalledName + "'" : "")}");
+            Console.WriteLine($"  {(voice.Note == QuickStartNote.Recommended ? "*" : voice.IsUnverified ? "~" : " ")} {voice.Source,-13} {voice.EngineId,-10} {voice.Id,-46} {voice.DisplayName,-28} {voice.Gender,-7}{(voice.SizeMb > 0 ? $" {voice.SizeMb,4:N0} MB" : "        ")}{why}{(voice.IsInstalled ? "  installed as '" + voice.InstalledName + "'" : "")}");
         }
-        Console.WriteLine("  (* recommended)");
+        Console.WriteLine("  (* recommended   ~ unverified: the runtime has not checked it)");
         return 0;
     }
 }

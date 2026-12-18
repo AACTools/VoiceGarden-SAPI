@@ -43,7 +43,13 @@ public class QuickStartViewModelTests
             return Task.FromResult(InstallResult);
         }
 
-        public Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, CancellationToken cancellationToken) => Task.FromResult(PreviewResult);
+        public string? PreviewedText { get; private set; }
+
+        public Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, string? text, CancellationToken cancellationToken)
+        {
+            PreviewedText = text;
+            return Task.FromResult(PreviewResult);
+        }
 
         public Task<QuickStartOutcome> RegisterAdapterAsync()
         {
@@ -72,6 +78,79 @@ public class QuickStartViewModelTests
     // test can tell what was asked for.
     private static QuickStartViewModel Make(FakeActions actions) =>
         new(actions, (key, args) => args is null || args.Length == 0 ? key : $"{key}|{string.Join(",", args)}");
+
+    [Fact]
+    public async Task An_unverified_voice_is_heard_with_words_typed_for_it_and_is_not_chosen_by_default()
+    {
+        // An MMS model that is on this computer already, so that it can be heard.
+        var mms = new OfflineVoice("mms_eng", "sherpaonnx", "MMS", "MMS", "en", "Neutral", "unknown", 0, 1, false, false,
+            IsDownloaded: true, IsUnverified: true, LanguageName: "English");
+        var actions = new FakeActions
+        {
+            Sources = new QuickStartSources(
+                new[] { mms },
+                new[] { new OnlineVoice("en-US-AvaNeural", "Ava", "en-US", "Female", false) },
+                new Dictionary<string, IReadOnlyList<string>>(),
+                PreferredLocale: "en-US"),
+        };
+        var vm = Make(actions);
+        await vm.StartAsync();
+        vm.NextCommand.Execute(null);
+
+        // The language says what its one offline voice is.
+        Assert.Equal("QuickStartBadgeOfflineUnverifiedOne · QuickStartBadgeOnline", vm.Languages.Single().Availability);
+
+        // With a checked voice to go to, the unverified one is not chosen by default.
+        var unverified = Assert.Single(vm.Suggestions, row => row.IsUnverified);
+        Assert.Equal("mms_eng", unverified.Voice.Id);
+        Assert.Equal("QuickStartUnverifiedNote", unverified.CautionNote);
+        Assert.Equal("", unverified.PlainNote);
+        Assert.Equal("en-US-AvaNeural", vm.SelectedVoice?.Voice.Id);
+        Assert.False(vm.TypesPreview);
+        Assert.True(vm.PreviewCommand.CanExecute(null));
+
+        // Chosen, it is heard only with words typed for it, and those are what is read.
+        vm.SelectedVoice = unverified;
+        Assert.True(vm.TypesPreview);
+        Assert.Equal("QuickStartTypeToHear|English", vm.PreviewWatermark);
+        Assert.False(vm.PreviewCommand.CanExecute(null));
+        vm.PreviewText = "  ";
+        Assert.False(vm.PreviewCommand.CanExecute(null));
+        vm.PreviewText = "hello there";
+        Assert.True(vm.PreviewCommand.CanExecute(null));
+        await vm.PreviewCommand.ExecuteAsync(null);
+        Assert.Equal("hello there", actions.PreviewedText);
+
+        // A checked voice is heard with the app's own line, and what was typed is not read.
+        vm.SelectedVoice = vm.Suggestions.First(row => !row.IsUnverified);
+        Assert.False(vm.TypesPreview);
+        await vm.PreviewCommand.ExecuteAsync(null);
+        Assert.Null(actions.PreviewedText);
+    }
+
+    [Fact]
+    public async Task Where_an_unverified_voice_is_all_a_language_has_it_is_what_is_chosen()
+    {
+        var mms = new OfflineVoice("mms_guj", "sherpaonnx", "MMS", "MMS", "gu", "Neutral", "unknown", 0, 1, false, false,
+            IsUnverified: true, LanguageName: "Gujarati");
+        var actions = new FakeActions
+        {
+            Sources = new QuickStartSources(new[] { mms }, Array.Empty<OnlineVoice>(),
+                new Dictionary<string, IReadOnlyList<string>>(), PreferredLocale: "gu-IN"),
+        };
+        var vm = Make(actions);
+        await vm.StartAsync();
+
+        var gujarati = Assert.Single(vm.Languages);
+        Assert.Equal("gu", gujarati.Language.Key);
+        vm.NextCommand.Execute(null);
+
+        // With nothing checked to go to, the unverified voice is what is chosen, and says so.
+        Assert.Equal("mms_guj", vm.SelectedVoice?.Voice.Id);
+        Assert.True(vm.TypesPreview);
+        Assert.Equal("QuickStartUnverifiedNote", vm.SelectedVoice?.CautionNote);
+        Assert.True(vm.InstallCommand.CanExecute(null));
+    }
 
     private static async Task<QuickStartViewModel> OnTheVoicePageForEnglishAsync(FakeActions actions)
     {

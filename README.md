@@ -169,7 +169,7 @@ Fully offline neural TTS — no internet, no API keys, no cloud dependency.
 ### Supported model types
 - **Kokoro** — high-quality English models with multiple voices (`voices.bin`)
 - **Piper** — fast, lightweight VITS models (many languages)
-- **MMS** — Meta's Massively Multilingual Speech (1000+ languages)
+- **MMS** - Meta's Massively Multilingual Speech (1,100+ languages). The speech runtime has not checked these models, and VoiceGarden says so beside each one (**Unverified**): they work, and should be tried to see whether they sound right. In the Voices tab they come after the checked voices; in the quick start they are a last choice for a language. Such a voice reads only its own language's script.
 - **VITS** — standard VITS models
 - **Matcha** — matcha-TTS models with vocoder
 

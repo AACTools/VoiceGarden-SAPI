@@ -79,10 +79,11 @@ public static class AudioPreview
         if (id.Contains("eng") || id.StartsWith("piper-en") || id.StartsWith("kokoro-en"))
             return $"Hello, this is a {modelName} voice.";
 
-        // MMS models — extract the ISO 639-3 code and try a native greeting
+        // MMS models — extract the ISO 639-3 code and try a native greeting.
+        // (After the code there may be a script or a dialect: "mms_urd-script_arabic".)
         if (id.StartsWith("mms_"))
         {
-            var langCode = id.Substring(4); // e.g., "fas", "hyw", "ara"
+            var langCode = id.Substring(4).Split('-')[0]; // e.g., "fas", "hyw", "ara"
             return langCode switch
             {
                 "fas" => "سلام، این یک صدای فارسی است.",           // Persian
@@ -104,7 +105,10 @@ public static class AudioPreview
                 "por" => "Olá, este é um teste de voz.",             // Portuguese
                 "ita" => "Ciao, questo è un test vocale.",           // Italian
                 "guj" => "નમસ્તે, આ એક અવાજ ચકાસણી છે.",               // Gujarati
-                _ => $"[test] {langCode}", // Fallback — may produce no audio
+                // No line in this language. Text in its wrong script is skipped
+                // a character at a time, and the little that is left sounds
+                // like a broken voice.
+                _ => "",
             };
         }
 

@@ -42,8 +42,11 @@ public interface IQuickStartActions
     /// <summary>Downloads the voice if it is not on this computer, then installs it to SAPI.</summary>
     Task<QuickStartOutcome> InstallAsync(QuickStartVoice voice, IProgress<(int percent, string status)>? progress, CancellationToken cancellationToken);
 
-    /// <summary>Plays a short sample in the voice.</summary>
-    Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, CancellationToken cancellationToken);
+    /// <summary>
+    /// Plays a short sample in the voice: <paramref name="text"/> where some
+    /// is given, and otherwise the app's own line for the voice's language.
+    /// </summary>
+    Task<QuickStartOutcome> PreviewAsync(QuickStartVoice voice, string? text, CancellationToken cancellationToken);
 
     /// <summary>Whether every adapter installed on this computer is registered with SAPI.</summary>
     bool IsAdapterRegistered { get; }
@@ -95,6 +98,19 @@ public sealed class QuickStartVoiceRow
 
     public bool IsInstalled => Voice.IsInstalled;
     public bool IsOffline => Voice.IsOffline;
+
+    /// <summary>
+    /// The runtime has not checked this voice. Its note says so — in the
+    /// colour of a caution, not of a recommendation.
+    /// </summary>
+    public bool IsUnverified => Voice.IsUnverified;
+    public bool NoteIsCaution => Voice.IsUnverified;
+
+    /// <summary>The note, when it is neither a caution nor absent; empty otherwise.</summary>
+    public string PlainNote => NoteIsCaution ? "" : Note;
+
+    /// <summary>The note, when it is a caution; empty otherwise.</summary>
+    public string CautionNote => NoteIsCaution ? Note : "";
 
     public override string ToString() =>
         $"{Title}, {Family}. {Kind}{(Note.Length > 0 ? ". " + Note : "")}{(Installed.Length > 0 ? ". " + Installed : "")}";
@@ -202,7 +218,24 @@ public partial class QuickStartViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(PreviewCommand))]
     [NotifyPropertyChangedFor(nameof(InstallButtonText))]
     [NotifyPropertyChangedFor(nameof(CanHearSelected))]
+    [NotifyPropertyChangedFor(nameof(TypesPreview))]
+    [NotifyPropertyChangedFor(nameof(PreviewWatermark))]
     private QuickStartVoiceRow? selectedVoice;
+
+    /// <summary>What the user typed, to hear an unverified voice with.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(PreviewCommand))]
+    private string previewText = "";
+
+    /// <summary>
+    /// The chosen voice is heard with words typed for it. An unverified voice
+    /// reads only its own language's script, and the app has a line in few of
+    /// their languages: its sample would be a second of noise, which would
+    /// sound like a bad voice.
+    /// </summary>
+    public bool TypesPreview => SelectedVoice?.Voice.IsUnverified == true;
+
+    public string PreviewWatermark => T("QuickStartTypeToHear", SelectedLanguage?.Language.EnglishName ?? "");
 
     public bool HasSuggestions => Suggestions.Count > 0;
 
@@ -294,6 +327,12 @@ public partial class QuickStartViewModel : ObservableObject
                 parts.Add(language.OfflineVoices == 1
                     ? T("QuickStartBadgeOfflineOne")
                     : T("QuickStartBadgeOffline", language.OfflineVoices));
+            // A voice the runtime has not checked is counted, and said to be
+            // what it is: "2 offline · 1 offline, unverified · Free online".
+            if (language.UnverifiedOfflineVoices > 0)
+                parts.Add(language.UnverifiedOfflineVoices == 1
+                    ? T("QuickStartBadgeOfflineUnverifiedOne")
+                    : T("QuickStartBadgeOfflineUnverified", language.UnverifiedOfflineVoices));
             if (language.HasFreeOnline)
                 parts.Add(T("QuickStartBadgeOnline"));
 
@@ -323,8 +362,10 @@ public partial class QuickStartViewModel : ObservableObject
         }
         OnPropertyChanged(nameof(HasSuggestions));
 
-        // The recommended one, unless it is already installed: then the next.
+        // The recommended one, unless it is already installed: then the next
+        // the runtime has checked. An unverified voice is chosen, not fallen into.
         SelectedVoice = Suggestions.FirstOrDefault(row => row.Voice.Note == QuickStartNote.Recommended && !row.IsInstalled)
+                        ?? Suggestions.FirstOrDefault(row => !row.IsInstalled && !row.IsUnverified)
                         ?? Suggestions.FirstOrDefault(row => !row.IsInstalled)
                         ?? Suggestions.FirstOrDefault();
     }
@@ -345,7 +386,8 @@ public partial class QuickStartViewModel : ObservableObject
             else if (string.Equals(voice.Gender, "Male", StringComparison.OrdinalIgnoreCase))
                 kind += " · " + T("QuickStartGenderMale");
         }
-        var note = voice.Note switch
+        // An unverified voice is said to be so, whatever else would be said of it.
+        var note = voice.IsUnverified ? T("QuickStartUnverifiedNote") : voice.Note switch
         {
             QuickStartNote.Recommended => T("QuickStartNoteRecommended"),
             QuickStartNote.HigherQuality => T("QuickStartNoteHigherQuality"),
@@ -506,7 +548,9 @@ public partial class QuickStartViewModel : ObservableObject
 
     // Only a voice that can be played where it is: an offline one needs its
     // model on this computer first, and downloading it is what Install does.
-    private bool CanPreview() => SelectedVoice is { Voice.CanHear: true } && !IsInstalling;
+    // An unverified one needs words in its own language to read.
+    private bool CanPreview() => SelectedVoice is { Voice.CanHear: true } row && !IsInstalling
+        && (!row.Voice.IsUnverified || PreviewText.Trim().Length > 0);
 
     [RelayCommand(CanExecute = nameof(CanPreview))]
     private async Task PreviewAsync()
@@ -516,7 +560,7 @@ public partial class QuickStartViewModel : ObservableObject
         ProblemText = "";
         try
         {
-            var outcome = await _actions.PreviewAsync(voice, CancellationToken.None);
+            var outcome = await _actions.PreviewAsync(voice, TypesPreview ? PreviewText : null, CancellationToken.None);
             if (!outcome.Ok)
                 ProblemText = outcome.Message;
         }

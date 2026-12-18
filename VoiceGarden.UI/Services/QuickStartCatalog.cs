@@ -40,7 +40,9 @@ public sealed record OfflineVoice(
     bool IsInstalled,
     string InstalledName = "",
     string Locale = "",
-    bool IsDownloaded = false);
+    bool IsDownloaded = false,
+    bool IsUnverified = false,
+    string LanguageName = "");
 
 /// <summary>An online voice that needs no key, as the quick start sees it.</summary>
 public sealed record OnlineVoice(string Id, string DisplayName, string Locale, string Gender, bool IsInstalled, string InstalledName = "");
@@ -58,7 +60,8 @@ public sealed record QuickStartVoice(
     bool IsInstalled,
     string Locale,
     string InstalledName = "",
-    bool IsDownloaded = true)
+    bool IsDownloaded = true,
+    bool IsUnverified = false)
 {
     public bool IsOffline => Source != QuickStartSource.OnlineFree;
 
@@ -69,20 +72,28 @@ public sealed record QuickStartVoice(
     public bool CanHear => !IsOffline || IsDownloaded || IsInstalled;
 }
 
-/// <summary>A language in the quick start's list, and what is known to exist for it.</summary>
+/// <summary>
+/// A language in the quick start's list, and what is known to exist for it.
+/// <paramref name="OfflineVoices"/> counts the ones the speech runtime has
+/// checked; those it has not are counted apart, in
+/// <paramref name="UnverifiedOfflineVoices"/>.
+/// </summary>
 public sealed record QuickStartLanguage(
     string Key,
     string NativeName,
     string EnglishName,
     int OfflineVoices,
     bool HasFreeOnline,
-    IReadOnlyList<string> KeyedEngines);
+    IReadOnlyList<string> KeyedEngines,
+    int UnverifiedOfflineVoices = 0);
 
 /// <summary>
 /// What the quick start shows: which languages, and a shortlist of voices for
 /// one of them. A first-run user should not meet 1,787 models; three offline
 /// voices and three online ones are enough to choose from, and the main app
-/// has the rest.
+/// has the rest. The voices the runtime has not checked are offered too — they
+/// are the only offline voice some thousand languages have — but last, and
+/// never as the one to recommend.
 /// </summary>
 public static class QuickStartCatalog
 {
@@ -105,8 +116,17 @@ public static class QuickStartCatalog
         IReadOnlyDictionary<string, IReadOnlyList<string>> keyedEngineLanguages,
         bool offlineOnly)
     {
-        var offlineCounts = offline.GroupBy(v => v.LanguageKey, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        var checkedCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var unverifiedCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        // What a catalogue calls a language the platform does not know.
+        var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var voice in WithKeys(offline))
+        {
+            var counts = voice.IsUnverified ? unverifiedCounts : checkedCounts;
+            counts[voice.LanguageKey] = counts.GetValueOrDefault(voice.LanguageKey) + 1;
+            if (voice.LanguageName.Length > 0) names.TryAdd(voice.LanguageKey, voice.LanguageName);
+        }
+
         var onlineKeys = online.Select(v => LanguageKey.TwoLetter(v.Locale))
             .Where(k => k != null).Select(k => k!).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
@@ -122,27 +142,46 @@ public static class QuickStartCatalog
             }
         }
 
-        return offlineCounts.Keys
+        return checkedCounts.Keys
+            .Concat(unverifiedCounts.Keys)
             .Union(onlineKeys, StringComparer.OrdinalIgnoreCase)
             // A language only a keyed service is known to have is listed too,
             // with the service named, so that the user knows where to go.
             .Union(keyed.Keys, StringComparer.OrdinalIgnoreCase)
-            .Where(key => !offlineOnly || offlineCounts.ContainsKey(key))
-            .Select(key => new QuickStartLanguage(
-                key,
-                LanguageKey.NativeName(key),
-                LanguageKey.EnglishName(key),
-                offlineCounts.GetValueOrDefault(key),
-                onlineKeys.Contains(key),
-                (IReadOnlyList<string>)(keyed.GetValueOrDefault(key) ?? new List<string>())))
+            .Where(key => !offlineOnly || checkedCounts.ContainsKey(key) || unverifiedCounts.ContainsKey(key))
+            .Select(key =>
+            {
+                var (native, english) = Names(key, names.GetValueOrDefault(key));
+                return new QuickStartLanguage(
+                    key,
+                    native,
+                    english,
+                    checkedCounts.GetValueOrDefault(key),
+                    onlineKeys.Contains(key),
+                    (IReadOnlyList<string>)(keyed.GetValueOrDefault(key) ?? new List<string>()),
+                    unverifiedCounts.GetValueOrDefault(key));
+            })
             .OrderBy(language => language.NativeName, StringComparer.CurrentCulture)
             .ToList();
     }
 
+    // A language the platform knows is named in its own words; one only a
+    // catalogue knows, as the catalogue names it — in English, and by its
+    // three-letter code where not even that.
+    private static (string Native, string English) Names(string key, string? catalogName)
+    {
+        if (LanguageKey.IsKnown(key)) return (LanguageKey.NativeName(key), LanguageKey.EnglishName(key));
+        var named = catalogName is { Length: > 0 } && !string.Equals(catalogName.Trim(), "Unknown", StringComparison.OrdinalIgnoreCase)
+            ? catalogName.Trim()
+            : key.ToUpperInvariant();
+        return (named, named);
+    }
+
     /// <summary>
     /// The voices to offer for one language: offline first — the best small
-    /// voice of each gender, and one more worth knowing about — then online
-    /// ones. At most three of each. The first voice carries
+    /// voice of each gender, and one more worth knowing about — then the ones
+    /// the runtime has not checked, then online ones. At most three of each.
+    /// The first voice the runtime has checked carries
     /// <see cref="QuickStartNote.Recommended"/> unless one already does.
     /// </summary>
     public static IReadOnlyList<QuickStartVoice> Suggest(
@@ -153,14 +192,19 @@ public static class QuickStartCatalog
         string? preferredLocale = null)
     {
         var result = new List<QuickStartVoice>();
-        var mine = offline.Where(v => LanguageKey.EqualsKey(v.LanguageKey, languageKey)).ToList();
+
+        // The voices the runtime has checked are chosen from; the others are
+        // only added, at the end of the offline ones.
+        var mine = WithKeys(offline).Where(v => LanguageKey.EqualsKey(v.LanguageKey, languageKey)).ToList();
+        var checkedVoices = mine.Where(v => !v.IsUnverified).ToList();
+        var unverified = mine.Where(v => v.IsUnverified).ToList();
 
         // Piper: the best small voice, and a second one that is really another
         // voice. The catalogue does not say whether a Piper voice is a woman
         // or a man, and what can be told from a name is little ("hfc_female"
         // yes, "Amy" no): so a second voice of the other gender is taken only
         // where that is known, and otherwise one from another region.
-        var piper = mine
+        var piper = checkedVoices
             .Where(v => !v.IsLocalCatalogue && IsFamily(v, "piper") && IsSomeoneToRead(v))
             .ToList();
         var firstPiper = piper
@@ -195,14 +239,14 @@ public static class QuickStartCatalog
 
         // One more: the runtime's own small model where the language has one,
         // otherwise the best-sounding model, if that is not a huge one.
-        var own = mine.Where(v => v.IsLocalCatalogue).OrderBy(v => v.SizeMb).FirstOrDefault();
+        var own = checkedVoices.Where(v => v.IsLocalCatalogue).OrderBy(v => v.SizeMb).FirstOrDefault();
         if (own != null)
         {
             result.Add(FromOffline(own, QuickStartNote.SmallAndFast));
         }
         else
         {
-            var better = mine
+            var better = checkedVoices
                 .Where(v => !v.IsLocalCatalogue && !IsFamily(v, "piper") && IsSomeoneToRead(v)
                     && HigherQualityFamilies.Any(f => IsFamily(v, f)) && v.SizeMb <= 200)
                 .OrderBy(v => Array.FindIndex(HigherQualityFamilies, f => IsFamily(v, f)))
@@ -210,6 +254,24 @@ public static class QuickStartCatalog
                 .FirstOrDefault();
             if (better != null) result.Add(FromOffline(better, QuickStartNote.HigherQuality));
         }
+
+        // Where the language has none of those: any checked voice that is one
+        // person and not a huge one. (The runtime's distilled "student" models
+        // are the only checked offline voice some languages have.)
+        if (result.Count == 0)
+        {
+            var other = checkedVoices
+                .Where(v => !v.IsLocalCatalogue && !IsFamily(v, "piper") && IsSomeoneToRead(v) && v.SizeMb <= 200)
+                .OrderBy(v => v.SizeMb)
+                .ThenBy(v => v.DisplayName, StringComparer.OrdinalIgnoreCase)
+                .FirstOrDefault();
+            if (other != null) result.Add(FromOffline(other, QuickStartNote.None));
+        }
+
+        // Last among the offline voices, and said to be what they are: those
+        // the runtime has not checked. At most three — where a language is
+        // written in several scripts there is one for each.
+        result.AddRange(unverified.Take(3).Select(v => FromOffline(v, QuickStartNote.None)));
 
         if (includeOnline)
         {
@@ -242,15 +304,23 @@ public static class QuickStartCatalog
                 QuickStartSource.OnlineFree, 0, QuickStartNote.None, v.IsInstalled, v.Locale, v.InstalledName)));
         }
 
-        if (result.Count > 0 && result.All(v => v.Note != QuickStartNote.Recommended))
-            result[0] = result[0] with { Note = QuickStartNote.Recommended };
+        // The first voice the runtime has checked is the one to recommend,
+        // unless one already is. An unverified voice is offered, not recommended.
+        var firstChecked = result.FirstOrDefault(v => !v.IsUnverified);
+        if (firstChecked != null && result.All(v => v.Note != QuickStartNote.Recommended))
+            result[result.IndexOf(firstChecked)] = firstChecked with { Note = QuickStartNote.Recommended };
         return result;
     }
+
+    // However a source spells a language — "eng" where the key is "en" — the
+    // rules see its key, so that a voice is never lost to its spelling.
+    private static IEnumerable<OfflineVoice> WithKeys(IEnumerable<OfflineVoice> offline) =>
+        offline.Select(v => LanguageKey.Of(v.LanguageKey) is { } key && key != v.LanguageKey ? v with { LanguageKey = key } : v);
 
     private static QuickStartVoice FromOffline(OfflineVoice v, QuickStartNote note) => new(
         v.Id, v.EngineId, v.DisplayName, v.Family, v.Gender,
         v.IsLocalCatalogue ? QuickStartSource.LocalCatalogue : QuickStartSource.OfflineModel,
-        v.SizeMb, note, v.IsInstalled, v.Locale, v.InstalledName, v.IsDownloaded);
+        v.SizeMb, note, v.IsInstalled, v.Locale, v.InstalledName, v.IsDownloaded, v.IsUnverified);
 
     private static bool IsFamily(OfflineVoice v, string family) =>
         string.Equals(v.Family, family, StringComparison.OrdinalIgnoreCase);
